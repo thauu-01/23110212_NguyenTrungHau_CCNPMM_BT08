@@ -12,6 +12,12 @@ const initialState = {
   error: null,
   currentPage: 1,
   totalPages: 1,
+  paginationData: {
+    total: 0,
+    page: 1,
+    limit: 6,
+    totalPages: 1
+  },
   filters: {
     search: '',
     category: '',
@@ -30,7 +36,18 @@ const productSlice = createSlice({
     },
     fetchProductsSuccess: (state, action) => {
       state.loading = false;
-      state.products = action.payload;
+      // Handle both paginated and non-paginated responses
+      if (action.payload.products) {
+        state.products = action.payload.products;
+        state.paginationData = {
+          total: action.payload.total || 0,
+          page: action.payload.page || 1,
+          limit: action.payload.limit || 6,
+          totalPages: action.payload.totalPages || 1
+        };
+      } else {
+        state.products = action.payload;
+      }
     },
     fetchProductsFailure: (state, action) => {
       state.loading = false;
@@ -100,7 +117,18 @@ const productSlice = createSlice({
     },
     searchProductsSuccess: (state, action) => {
       state.loading = false;
-      state.searchResults = action.payload;
+      // Handle both paginated and non-paginated responses
+      if (action.payload.products) {
+        state.searchResults = action.payload.products;
+        state.paginationData = {
+          total: action.payload.total || 0,
+          page: action.payload.page || 1,
+          limit: action.payload.limit || 6,
+          totalPages: action.payload.totalPages || 1
+        };
+      } else {
+        state.searchResults = action.payload;
+      }
     },
     searchProductsFailure: (state, action) => {
       state.loading = false;

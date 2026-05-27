@@ -2,11 +2,27 @@ const Product = require("../models/product");
 
 const getAllProducts = async (req, res) => {
   try {
-    const products = await Product.find().select("-relatedProducts");
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 6;
+    const skip = (page - 1) * limit;
+
+    const total = await Product.countDocuments();
+    const products = await Product.find()
+      .skip(skip)
+      .limit(limit)
+      .select("-relatedProducts")
+      .sort({ createdAt: -1 });
+
     return res.status(200).json({
       EC: 0,
       EM: "Success",
-      DT: products
+      DT: {
+        products,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit)
+      }
     });
   } catch (error) {
     return res.status(500).json({
@@ -44,7 +60,10 @@ const getProductById = async (req, res) => {
 
 const searchAndFilterProducts = async (req, res) => {
   try {
-    const { keyword, brand, category, minPrice, maxPrice, isNew, isBestSeller, isPromotion, sortBy } = req.query;
+    const { keyword, brand, category, minPrice, maxPrice, isNew, isBestSeller, isPromotion, sortBy, page, limit } = req.query;
+    const pageNum = parseInt(page) || 1;
+    const limitNum = parseInt(limit) || 6;
+    const skip = (pageNum - 1) * limitNum;
     
     let filter = {};
     
@@ -86,12 +105,23 @@ const searchAndFilterProducts = async (req, res) => {
     if (sortBy === 'best_seller') sort = { sold: -1 };
     if (sortBy === 'newest') sort = { createdAt: -1 };
     
-    const products = await Product.find(filter).sort(sort).select("-relatedProducts");
+    const total = await Product.countDocuments(filter);
+    const products = await Product.find(filter)
+      .sort(sort)
+      .skip(skip)
+      .limit(limitNum)
+      .select("-relatedProducts");
     
     return res.status(200).json({
       EC: 0,
       EM: "Success",
-      DT: products
+      DT: {
+        products,
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages: Math.ceil(total / limitNum)
+      }
     });
   } catch (error) {
     return res.status(500).json({

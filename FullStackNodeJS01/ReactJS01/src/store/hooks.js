@@ -144,10 +144,10 @@ export const useAuthActions = () => {
 export const useProductActions = () => {
   const dispatch = useDispatch();
 
-  const fetchAllProducts = async () => {
+  const fetchAllProducts = async (page = 1, limit = 6) => {
     try {
       dispatch(fetchProductsStart());
-      const res = await getAllProductsApi();
+      const res = await getAllProductsApi({ page, limit });
       
       if (res && res.DT) {
         dispatch(fetchProductsSuccess(res.DT));

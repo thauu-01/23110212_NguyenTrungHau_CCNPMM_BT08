@@ -24,9 +24,9 @@ const getUserApi = () => {
 }
 
 // Product APIs
-const getAllProductsApi = () => {
+const getAllProductsApi = (params) => {
   const URL_API = "/v1/api/products";
-  return instance.get(URL_API)
+  return instance.get(URL_API, { params })
 }
 
 const getProductByIdApi = (id) => {

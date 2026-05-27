@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Spin, Button, Checkbox, InputNumber, Row, Col, Select, Radio } from 'antd';
+import { Spin, Button, Checkbox, InputNumber, Row, Col, Select, Radio, Pagination } from 'antd';
 import { FilterOutlined, CloseOutlined } from '@ant-design/icons';
 import ProductCard from '../components/product/ProductCard';
 import { useProductActions } from '../store/hooks';
@@ -9,7 +9,7 @@ const SearchPage = () => {
   const [searchParams] = useSearchParams();
   const dispatch = useDispatch();
   const { searchProducts } = useProductActions();
-  const { searchResults: products, loading, filters } = useSelector(state => state.product);
+  const { searchResults: products, loading, filters, currentPage, totalPages, paginationData } = useSelector(state => state.product);
   // Filter states
   const [keyword, setKeyword] = useState(searchParams.get('keyword') || '');
   const [selectedBrands, setSelectedBrands] = useState(
@@ -25,10 +25,20 @@ const SearchPage = () => {
     isPromotion: searchParams.get('isPromotion') === 'true',
   });
   const [sortBy, setSortBy] = useState(searchParams.get('sortBy') || 'newest');
+  const [currentPage2, setCurrentPage2] = useState(1);
+
   useEffect(() => {
-    fetchProducts();
+    setCurrentPage2(1); // Reset to first page when filters change
+    fetchProducts(1);
   }, [keyword, selectedBrands, selectedCategory, priceRange, localFilters, sortBy]);
-  const fetchProducts = async () => {
+
+  const handlePageChange = (page) => {
+    setCurrentPage2(page);
+    fetchProducts(page);
+    window.scrollTo({ top: 0, behavior: 'smooth' }); // Scroll to top on page change
+  };
+
+  const fetchProducts = async (page = 1) => {
     try {
       const params = {
         keyword,
@@ -40,6 +50,8 @@ const SearchPage = () => {
         isBestSeller: localFilters.isBestSeller,
         isPromotion: localFilters.isPromotion,
         sortBy,
+        page,
+        limit: 6,
       };
       Object.keys(params).forEach(
         key => params[key] === undefined && delete params[key]
@@ -234,7 +246,7 @@ const SearchPage = () => {
                   boxShadow: '0 2px 8px rgba(0,0,0,0.03)', border: '1px solid #e2e8f0'
                 }}>
                   <span style={{ fontSize: '15px', color: '#64748b' }}>
-                    Tìm thấy <strong style={{ fontSize: '18px', color: '#6366f1' }}>{products.length}</strong> sản phẩm
+                    Tìm thấy <strong style={{ fontSize: '18px', color: '#6366f1' }}>{paginationData?.total || products.length}</strong> sản phẩm
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -242,6 +254,19 @@ const SearchPage = () => {
                     <ProductCard key={product._id} product={product} />
                   ))}
                 </div>
+                {paginationData && paginationData.totalPages > 1 && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '40px' }}>
+                    <Pagination
+                      current={currentPage2}
+                      pageSize={6}
+                      total={paginationData.total}
+                      onChange={handlePageChange}
+                      showSizeChanger={false}
+                      showQuickJumper
+                      style={{ fontSize: '15px' }}
+                    />
+                  </div>
+                )}
               </>
             ) : (
               <div style={{
