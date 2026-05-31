@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Tag, Button, Modal, notification, Popconfirm, Spin, Empty } from 'antd';
-import { getOrderHistoryApi, cancelOrderApi } from '../util/api';
+import { Tag, Button, Modal, notification, Popconfirm, Spin, Empty, Rate, Input } from 'antd';
+import { getOrderHistoryApi, cancelOrderApi, createReviewApi, getUserReviewsApi } from '../util/api';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { ClockCircleOutlined, CheckCircleOutlined, ShoppingOutlined, CarOutlined, GiftOutlined, CloseCircleOutlined, EyeOutlined } from '@ant-design/icons';
+import {
+  ClockCircleOutlined, CheckCircleOutlined, ShoppingOutlined, CarOutlined,
+  GiftOutlined, CloseCircleOutlined, EyeOutlined, StarOutlined, StarFilled
+} from '@ant-design/icons';
 import dayjs from 'dayjs';
+
 const getStatusConfig = (status, requestedCancel) => {
   if (status === 3 && requestedCancel) return { color: '#f59e0b', bg: '#fef3c7', text: 'Yêu cầu hủy', icon: <ClockCircleOutlined /> };
   const configs = {
@@ -17,55 +21,130 @@ const getStatusConfig = (status, requestedCancel) => {
   };
   return configs[status] || configs[1];
 };
+
 const OrderHistoryPage = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
-  
-  const { isAuthenticated } = useSelector((state) => state.auth);
+
+  // Review state
+  const [reviewModal, setReviewModal] = useState({ open: false, orderId: null, productId: null, productName: '' });
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [myReviews, setMyReviews] = useState([]); // list of { orderId+productId already reviewed }
+
+  const { isAuthenticated } = useSelector(s => s.auth);
   const navigate = useNavigate();
+
   useEffect(() => {
     if (!isAuthenticated) {
       navigate('/login');
     } else {
       fetchOrders();
+      fetchMyReviews();
     }
   }, [isAuthenticated]);
+
   const fetchOrders = async () => {
     setLoading(true);
     try {
       const res = await getOrderHistoryApi();
-      if (res && res.EC === 0) {
-        setOrders(res.DT);
-      }
-    } catch (error) {
-      console.error(error);
-      notification.error({ message: "Không thể tải lịch sử đơn hàng" });
+      if (res?.EC === 0) setOrders(res.DT);
+    } catch (e) {
+      notification.error({ message: 'Không thể tải lịch sử đơn hàng' });
     }
     setLoading(false);
   };
+
+  const fetchMyReviews = async () => {
+    try {
+      const res = await getUserReviewsApi();
+      if (res?.EC === 0) setMyReviews(res.DT || []);
+    } catch (_) {}
+  };
+
+  const isReviewed = (orderId, productId) =>
+    myReviews.some(r => String(r.orderId) === String(orderId) && String(r.productId?._id || r.productId) === String(productId));
+
   const handleCancelOrder = async (orderId) => {
     try {
       const res = await cancelOrderApi(orderId);
-      if (res && res.EC === 0) {
-        notification.success({ message: "Xử lý hủy đơn hàng thành công" });
+      if (res?.EC === 0) {
+        notification.success({ message: 'Xử lý hủy đơn hàng thành công' });
         fetchOrders();
         setIsModalVisible(false);
       } else {
-        notification.error({ message: res?.EM || "Không thể hủy đơn hàng" });
+        notification.error({ message: res?.EM || 'Không thể hủy đơn hàng' });
       }
-    } catch (error) {
-      notification.error({ message: "Lỗi khi hủy đơn hàng" });
+    } catch (_) {
+      notification.error({ message: 'Lỗi khi hủy đơn hàng' });
     }
   };
+
+  const openReviewModal = (order, item) => {
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewModal({ open: true, orderId: order._id, productId: item.productId, productName: item.name });
+  };
+
+  const handleSubmitReview = async () => {
+    if (!reviewRating) return notification.warning({ message: 'Vui lòng chọn số sao' });
+    setReviewSubmitting(true);
+    try {
+      const res = await createReviewApi({
+        orderId: reviewModal.orderId,
+        productId: reviewModal.productId,
+        rating: reviewRating,
+        comment: reviewComment
+      });
+      if (res?.EC === 0) {
+        const reward = res.DT?.reward;
+        setReviewModal({ open: false, orderId: null, productId: null, productName: '' });
+        fetchMyReviews();
+
+        // Show reward notification
+        if (reward?.type === 'points') {
+          notification.success({
+            message: '🎉 Đánh giá thành công!',
+            description: (
+              <div>
+                <p>Cảm ơn bạn đã đánh giá!</p>
+                <p style={{ color: '#6366f1', fontWeight: 700 }}>🏆 {reward.message}</p>
+              </div>
+            ),
+            duration: 6
+          });
+        } else if (reward?.type === 'coupon') {
+          notification.success({
+            message: '🎉 Đánh giá thành công!',
+            description: (
+              <div>
+                <p>Cảm ơn bạn đã đánh giá!</p>
+                <p style={{ color: '#6366f1', fontWeight: 700 }}>🎟️ {reward.message}</p>
+                <p style={{ fontSize: '12px', color: '#64748b' }}>Mã đã lưu trong kho coupon của bạn</p>
+              </div>
+            ),
+            duration: 8
+          });
+        } else {
+          notification.success({ message: 'Đánh giá thành công!' });
+        }
+      } else {
+        notification.error({ message: res?.EM || 'Không thể gửi đánh giá' });
+      }
+    } catch (_) {
+      notification.error({ message: 'Lỗi khi gửi đánh giá' });
+    }
+    setReviewSubmitting(false);
+  };
+
   const canCancel = (record) => {
     if (record.status >= 4 || record.status === 6) return false;
-    const now = dayjs();
-    const orderTime = dayjs(record.createdAt);
-    const diffMinutes = now.diff(orderTime, 'minute');
-    return diffMinutes <= 30;
+    return dayjs().diff(dayjs(record.createdAt), 'minute') <= 30;
   };
+
   const statusSteps = [
     { label: 'Đơn mới', icon: '📋' },
     { label: 'Xác nhận', icon: '✅' },
@@ -73,21 +152,18 @@ const OrderHistoryPage = () => {
     { label: 'Giao hàng', icon: '🚚' },
     { label: 'Hoàn tất', icon: '🎉' }
   ];
-  if (loading) {
-    return <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin size="large" /></div>;
-  }
+
+  if (loading) return <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin size="large" /></div>;
+
   return (
     <div style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #f8fafc 0%, #eef2ff 50%, #f8fafc 100%)' }}>
       <div style={{ maxWidth: '82rem', margin: '0 auto', padding: '40px 2.5rem 60px' }}>
         {/* Page Title */}
         <div style={{ marginBottom: '40px' }}>
-          <h1 style={{ fontSize: '36px', fontWeight: 800, color: '#1e293b', letterSpacing: '-0.5px' }}>
-            📦 Lịch Sử Đơn Hàng
-          </h1>
-          <p style={{ fontSize: '16px', color: '#64748b', marginTop: '4px' }}>
-            Theo dõi tất cả đơn hàng của bạn
-          </p>
+          <h1 style={{ fontSize: '36px', fontWeight: 800, color: '#1e293b', letterSpacing: '-0.5px' }}>📦 Lịch Sử Đơn Hàng</h1>
+          <p style={{ fontSize: '16px', color: '#64748b', marginTop: '4px' }}>Theo dõi tất cả đơn hàng của bạn</p>
         </div>
+
         {orders.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '80px 40px', background: 'white', borderRadius: '24px', boxShadow: '0 4px 24px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
             <div style={{ fontSize: '72px', marginBottom: '24px' }}>📭</div>
@@ -103,19 +179,9 @@ const OrderHistoryPage = () => {
             {orders.map((order, index) => {
               const statusConfig = getStatusConfig(order.status, order.cancellationRequested);
               return (
-                <div key={order._id} style={{ 
-                  background: 'white', borderRadius: '20px', overflow: 'hidden',
-                  boxShadow: '0 2px 16px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0',
-                  transition: 'all 0.3s',
-                  animation: `fadeIn 0.4s ease-out ${index * 0.08}s both`
-                }}>
+                <div key={order._id} style={{ background: 'white', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 2px 16px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0', animation: `fadeIn 0.4s ease-out ${index * 0.08}s both` }}>
                   {/* Order Header */}
-                  <div style={{ 
-                    padding: '24px 32px', 
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    borderBottom: '1px solid #f1f5f9',
-                    background: '#fafbfc'
-                  }}>
+                  <div style={{ padding: '24px 32px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', background: '#fafbfc' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
                       <div>
                         <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '1px' }}>Mã đơn hàng</span>
@@ -132,137 +198,142 @@ const OrderHistoryPage = () => {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                      <div style={{ 
-                        padding: '8px 20px', borderRadius: '30px',
-                        background: statusConfig.bg, color: statusConfig.color,
-                        fontSize: '14px', fontWeight: 700,
-                        display: 'flex', alignItems: 'center', gap: '8px'
-                      }}>
+                      <div style={{ padding: '8px 20px', borderRadius: '30px', background: statusConfig.bg, color: statusConfig.color, fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
                         {statusConfig.icon} {statusConfig.text}
                       </div>
-                      <span style={{ fontSize: '22px', fontWeight: 800, color: '#6366f1' }}>
-                        ${order.totalAmount.toFixed(2)}
-                      </span>
+                      <div style={{ textAlign: 'right' }}>
+                        {order.discountAmount > 0 && (
+                          <div style={{ fontSize: '12px', color: '#22c55e', fontWeight: 600 }}>
+                            Giảm ${order.discountAmount.toFixed(2)}
+                          </div>
+                        )}
+                        <span style={{ fontSize: '22px', fontWeight: 800, color: '#6366f1' }}>
+                          ${order.totalAmount.toFixed(2)}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  {/* Order Items Preview */}
+
+                  {/* Order Items + Actions */}
                   <div style={{ padding: '20px 32px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
                       {order.items?.slice(0, 4).map((item, i) => (
-                        <div key={i} style={{ 
-                          width: '56px', height: '56px', borderRadius: '12px', overflow: 'hidden',
-                          background: '#f1f5f9', border: '2px solid #e2e8f0'
-                        }}>
+                        <div key={i} style={{ width: '56px', height: '56px', borderRadius: '12px', overflow: 'hidden', background: '#f1f5f9', border: '2px solid #e2e8f0' }}>
                           <img src={item.image} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         </div>
                       ))}
                       {order.items?.length > 4 && (
-                        <div style={{ 
-                          width: '56px', height: '56px', borderRadius: '12px',
-                          background: '#f1f5f9', border: '2px solid #e2e8f0',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: '14px', fontWeight: 700, color: '#64748b'
-                        }}>
+                        <div style={{ width: '56px', height: '56px', borderRadius: '12px', background: '#f1f5f9', border: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700, color: '#64748b' }}>
                           +{order.items.length - 4}
                         </div>
                       )}
-                      <span style={{ fontSize: '15px', color: '#64748b', marginLeft: '8px' }}>
-                        {order.items?.length} sản phẩm
-                      </span>
+                      <span style={{ fontSize: '15px', color: '#64748b', marginLeft: '8px' }}>{order.items?.length} sản phẩm</span>
                     </div>
-                    <Button type="primary" ghost icon={<EyeOutlined />}
-                      onClick={() => { setSelectedOrder(order); setIsModalVisible(true); }}
-                      style={{ height: '44px', padding: '0 24px', fontSize: '15px', fontWeight: 600, borderRadius: '12px' }}>
-                      Xem Chi Tiết
-                    </Button>
+                    <div style={{ display: 'flex', gap: '12px' }}>
+                      {/* Review button for delivered orders */}
+                      {order.status === 5 && order.items?.some(item => !isReviewed(order._id, item.productId)) && (
+                        <Button
+                          icon={<StarOutlined />}
+                          onClick={() => { setSelectedOrder(order); setIsModalVisible(true); }}
+                          style={{ height: '44px', padding: '0 20px', fontSize: '14px', fontWeight: 600, borderRadius: '12px', background: 'linear-gradient(135deg, #fef3c7, #fde68a)', border: '1px solid #f59e0b', color: '#92400e' }}>
+                          Đánh Giá
+                        </Button>
+                      )}
+                      <Button type="primary" ghost icon={<EyeOutlined />}
+                        onClick={() => { setSelectedOrder(order); setIsModalVisible(true); }}
+                        style={{ height: '44px', padding: '0 24px', fontSize: '15px', fontWeight: 600, borderRadius: '12px' }}>
+                        Xem Chi Tiết
+                      </Button>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
         )}
+
         {/* Order Detail Modal */}
-        <Modal
-          title={null}
-          open={isModalVisible}
-          onCancel={() => setIsModalVisible(false)}
-          footer={null}
-          width={720}
-          style={{ top: 40 }}
-        >
+        <Modal title={null} open={isModalVisible} onCancel={() => setIsModalVisible(false)} footer={null} width={720} style={{ top: 40 }}>
           {selectedOrder && (
             <div>
               <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-                <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#1e293b' }}>
-                  Chi Tiết Đơn Hàng
-                </h2>
+                <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#1e293b' }}>Chi Tiết Đơn Hàng</h2>
                 <p style={{ fontSize: '15px', color: '#64748b', fontFamily: 'monospace' }}>
                   #{selectedOrder._id.substring(selectedOrder._id.length - 8).toUpperCase()}
                 </p>
               </div>
+
+              {/* Discount Info */}
+              {selectedOrder.discountAmount > 0 && (
+                <div style={{ padding: '14px 20px', background: '#dcfce7', borderRadius: '12px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#166534', fontWeight: 600 }}>
+                    🎟️ {selectedOrder.couponCode ? `Mã: ${selectedOrder.couponCode}` : ''}
+                    {selectedOrder.pointsUsed > 0 ? ` + ${selectedOrder.pointsUsed} điểm` : ''}
+                  </span>
+                  <span style={{ color: '#166534', fontWeight: 800 }}>-${selectedOrder.discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+
               {/* Status Progress */}
               {selectedOrder.status !== 6 && (
-                <div style={{ 
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  padding: '28px 20px', background: '#fafbfc', borderRadius: '16px',
-                  marginBottom: '28px'
-                }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '28px 20px', background: '#fafbfc', borderRadius: '16px', marginBottom: '28px' }}>
                   {statusSteps.map((step, i) => (
                     <React.Fragment key={i}>
                       <div style={{ textAlign: 'center', flex: '0 0 auto' }}>
-                        <div style={{ 
-                          width: '48px', height: '48px', borderRadius: '50%', margin: '0 auto 8px',
-                          background: i < selectedOrder.status ? 'linear-gradient(135deg, #6366f1, #8b5cf6)' : '#e2e8f0',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: '22px',
-                          boxShadow: i < selectedOrder.status ? '0 4px 12px rgba(99,102,241,0.3)' : 'none'
-                        }}>
+                        <div style={{ width: '48px', height: '48px', borderRadius: '50%', margin: '0 auto 8px', background: i < selectedOrder.status ? 'linear-gradient(135deg, #6366f1, #8b5cf6)' : '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '22px', boxShadow: i < selectedOrder.status ? '0 4px 12px rgba(99,102,241,0.3)' : 'none' }}>
                           {i < selectedOrder.status ? '✓' : step.icon}
                         </div>
-                        <span style={{ fontSize: '12px', fontWeight: 700, color: i < selectedOrder.status ? '#6366f1' : '#94a3b8' }}>
-                          {step.label}
-                        </span>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color: i < selectedOrder.status ? '#6366f1' : '#94a3b8' }}>{step.label}</span>
                       </div>
                       {i < 4 && <div style={{ flex: 1, height: '3px', background: i < selectedOrder.status - 1 ? '#6366f1' : '#e2e8f0', borderRadius: '10px', margin: '0 4px', marginBottom: '24px' }} />}
                     </React.Fragment>
                   ))}
                 </div>
               )}
+
               {selectedOrder.status === 6 && (
                 <div style={{ textAlign: 'center', padding: '20px', background: '#fee2e2', borderRadius: '14px', marginBottom: '24px', fontSize: '16px', fontWeight: 700, color: '#dc2626' }}>
                   ❌ Đơn hàng này đã bị hủy
                 </div>
               )}
-              {selectedOrder.status === 3 && selectedOrder.cancellationRequested && (
-                <div style={{ textAlign: 'center', padding: '20px', background: '#fef3c7', borderRadius: '14px', marginBottom: '24px', fontSize: '16px', fontWeight: 700, color: '#d97706' }}>
-                  ⏳ Yêu cầu hủy đơn đang chờ shop xác nhận
-                </div>
-              )}
+
               {/* Shipping Info */}
               <div style={{ padding: '20px 24px', background: '#f8fafc', borderRadius: '14px', marginBottom: '24px' }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#1e293b', marginBottom: '12px' }}>📍 Thông Tin Giao Hàng</h3>
                 <p style={{ fontSize: '15px', color: '#475569', marginBottom: '6px' }}>{selectedOrder.shippingAddress}</p>
                 <p style={{ fontSize: '15px', color: '#475569' }}>Thanh toán: <strong style={{ color: '#6366f1' }}>{selectedOrder.paymentMethod}</strong></p>
               </div>
-              {/* Items */}
+
+              {/* Items with Review Buttons */}
               <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#1e293b', marginBottom: '16px' }}>🛍️ Sản Phẩm</h3>
-              <div style={{ maxHeight: '260px', overflowY: 'auto', marginBottom: '24px' }}>
+              <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '24px' }}>
                 {selectedOrder.items?.map(item => (
-                  <div key={item.productId} style={{ 
-                    display: 'flex', alignItems: 'center', gap: '16px',
-                    padding: '14px 0', borderBottom: '1px solid #f1f5f9'
-                  }}>
+                  <div key={item.productId} style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '14px 0', borderBottom: '1px solid #f1f5f9' }}>
                     <div style={{ width: '56px', height: '56px', borderRadius: '12px', overflow: 'hidden', flexShrink: 0, background: '#f1f5f9' }}>
                       <img src={item.image} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </div>
                     <div style={{ flex: 1 }}>
-                      <p style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b' }}>{item.name}</p>
-                      <p style={{ fontSize: '14px', color: '#64748b' }}>SL: {item.quantity} × ${item.price.toFixed(2)}</p>
+                      <p style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b', marginBottom: '2px' }}>{item.name}</p>
+                      <p style={{ fontSize: '14px', color: '#64748b', margin: 0 }}>SL: {item.quantity} × ${item.price.toFixed(2)}</p>
                     </div>
-                    <p style={{ fontSize: '16px', fontWeight: 700, color: '#6366f1' }}>${(item.price * item.quantity).toFixed(2)}</p>
+                    <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
+                      <p style={{ fontSize: '16px', fontWeight: 700, color: '#6366f1', margin: 0 }}>${(item.price * item.quantity).toFixed(2)}</p>
+                      {selectedOrder.status === 5 && (
+                        isReviewed(selectedOrder._id, item.productId) ? (
+                          <span style={{ fontSize: '12px', color: '#22c55e', fontWeight: 600 }}>✓ Đã đánh giá</span>
+                        ) : (
+                          <Button size="small" icon={<StarFilled style={{ color: '#f59e0b' }} />}
+                            onClick={() => { setIsModalVisible(false); openReviewModal(selectedOrder, item); }}
+                            style={{ fontSize: '12px', borderRadius: '8px', background: '#fef3c7', border: '1px solid #f59e0b', color: '#92400e', height: '28px' }}>
+                            Đánh giá
+                          </Button>
+                        )
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
+
               {/* Footer */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '20px', borderTop: '2px solid #f1f5f9' }}>
                 <div>
@@ -271,15 +342,17 @@ const OrderHistoryPage = () => {
                       onConfirm={() => handleCancelOrder(selectedOrder._id)} okText="Hủy đơn" cancelText="Không">
                       <Button danger size="large"
                         style={{ height: '48px', padding: '0 28px', fontSize: '15px', fontWeight: 700, borderRadius: '12px' }}>
-                        {selectedOrder.status === 3 ? "Gửi Yêu Cầu Hủy" : "Hủy Đơn Hàng"}
+                        {selectedOrder.status === 3 ? 'Gửi Yêu Cầu Hủy' : 'Hủy Đơn Hàng'}
                       </Button>
                     </Popconfirm>
                   )}
-                  {!canCancel(selectedOrder) && selectedOrder.status < 4 && selectedOrder.status !== 6 && (
-                    <span style={{ fontSize: '14px', color: '#94a3b8', fontStyle: 'italic' }}>Đã quá thời gian hủy đơn (30 phút)</span>
-                  )}
                 </div>
                 <div style={{ textAlign: 'right' }}>
+                  {selectedOrder.discountAmount > 0 && (
+                    <div style={{ fontSize: '14px', color: '#64748b' }}>
+                      Gốc: <span style={{ textDecoration: 'line-through' }}>${(selectedOrder.originalAmount || selectedOrder.totalAmount + selectedOrder.discountAmount).toFixed(2)}</span>
+                    </div>
+                  )}
                   <span style={{ fontSize: '14px', color: '#64748b' }}>Tổng cộng</span>
                   <p style={{ fontSize: '28px', fontWeight: 800, color: '#6366f1' }}>${selectedOrder.totalAmount.toFixed(2)}</p>
                 </div>
@@ -287,8 +360,66 @@ const OrderHistoryPage = () => {
             </div>
           )}
         </Modal>
+
+        {/* Review Modal */}
+        <Modal
+          title={null}
+          open={reviewModal.open}
+          onCancel={() => setReviewModal({ open: false, orderId: null, productId: null, productName: '' })}
+          footer={null}
+          width={480}
+          style={{ top: 80 }}
+        >
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '48px', marginBottom: '8px' }}>⭐</div>
+            <h2 style={{ fontSize: '22px', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>Đánh Giá Sản Phẩm</h2>
+            <p style={{ fontSize: '15px', color: '#64748b', marginBottom: '28px' }}>{reviewModal.productName}</p>
+
+            {/* Star Rating */}
+            <div style={{ marginBottom: '24px' }}>
+              <p style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b', marginBottom: '12px' }}>Bạn cảm thấy thế nào?</p>
+              <Rate
+                value={reviewRating}
+                onChange={setReviewRating}
+                style={{ fontSize: '36px' }}
+              />
+              <p style={{ marginTop: '8px', color: '#94a3b8', fontSize: '14px' }}>
+                {['', 'Rất tệ', 'Tệ', 'Bình thường', 'Tốt', 'Xuất sắc'][reviewRating]}
+              </p>
+            </div>
+
+            {/* Comment */}
+            <div style={{ marginBottom: '28px' }}>
+              <p style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b', marginBottom: '12px', textAlign: 'left' }}>Nhận xét của bạn</p>
+              <Input.TextArea
+                rows={4}
+                placeholder="Chia sẻ trải nghiệm của bạn về sản phẩm này..."
+                value={reviewComment}
+                onChange={e => setReviewComment(e.target.value)}
+                style={{ borderRadius: '12px', fontSize: '15px' }}
+              />
+            </div>
+
+            {/* Reward hint */}
+            <div style={{ padding: '14px 20px', background: 'linear-gradient(135deg, #eef2ff, #f0fdf4)', borderRadius: '12px', marginBottom: '24px', border: '1px solid #e0e7ff' }}>
+              <p style={{ fontSize: '13px', color: '#6366f1', fontWeight: 600, margin: 0 }}>
+                🎁 Sau khi đánh giá, bạn sẽ nhận được phần thưởng: <strong>50 điểm tích lũy</strong> hoặc <strong>mã giảm giá 10%</strong>!
+              </p>
+            </div>
+
+            <Button
+              type="primary" block size="large"
+              loading={reviewSubmitting}
+              onClick={handleSubmitReview}
+              disabled={!reviewRating}
+              style={{ height: '52px', fontSize: '16px', fontWeight: 700, borderRadius: '14px', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', border: 'none', boxShadow: '0 8px 24px rgba(99,102,241,0.3)' }}>
+              Gửi Đánh Giá
+            </Button>
+          </div>
+        </Modal>
       </div>
     </div>
   );
 };
+
 export default OrderHistoryPage;

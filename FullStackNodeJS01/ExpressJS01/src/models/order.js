@@ -10,6 +10,10 @@ const orderSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'user', required: true },
   items: [orderItemSchema],
   totalAmount: { type: Number, required: true },
+  originalAmount: { type: Number, default: null },    // before discount
+  discountAmount: { type: Number, default: 0 },       // total discount applied
+  couponCode: { type: String, default: null },
+  pointsUsed: { type: Number, default: 0 },
   paymentMethod: { type: String, enum: ['COD'], default: 'COD' },
   shippingAddress: { type: String, required: true },
   status: { 
