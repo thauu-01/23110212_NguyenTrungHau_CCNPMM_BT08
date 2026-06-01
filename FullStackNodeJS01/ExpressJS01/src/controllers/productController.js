@@ -152,8 +152,11 @@ const trackProductView = async (req, res) => {
       const userId = req.user.id;
       const user = await User.findById(userId);
       if (user) {
+        if (!user.viewedProducts) {
+          user.viewedProducts = [];
+        }
         // Remove if already exists, then push to front, keep max 20
-        user.viewedProducts = user.viewedProducts.filter(p => String(p) !== String(id));
+        user.viewedProducts = user.viewedProducts.filter(p => p && String(p) !== String(id));
         user.viewedProducts.unshift(id);
         user.viewedProducts = user.viewedProducts.slice(0, 20);
         await user.save();

@@ -2,16 +2,25 @@ const Order = require('../models/order');
 const Cart = require('../models/cart');
 const Product = require('../models/product');
 const User = require('../models/user');
+const Notification = require('../models/notification');
 const { applyCouponService, useCouponService, calculatePointsDiscount } = require('./couponService');
 
-const createOrderService = async (userId, shippingAddress, couponCode = null, usePoints = 0) => {
+const createOrderService = async (userId, shippingAddress, couponCode = null, usePoints = 0, productIds = null) => {
   try {
     const cart = await Cart.findOne({ userId });
     if (!cart || cart.items.length === 0) {
       return { EC: -1, DT: null, EM: "Cart is empty" };
     }
 
-    let totalAmount = cart.items.reduce((total, item) => total + (item.price * item.quantity), 0);
+    let itemsToOrder = cart.items;
+    if (productIds && Array.isArray(productIds) && productIds.length > 0) {
+      itemsToOrder = cart.items.filter(item => productIds.includes(String(item.productId)));
+      if (itemsToOrder.length === 0) {
+        return { EC: -1, DT: null, EM: "Không tìm thấy sản phẩm nào được chọn trong giỏ" };
+      }
+    }
+
+    let totalAmount = itemsToOrder.reduce((total, item) => total + (item.price * item.quantity), 0);
     let discountAmount = 0;
     let couponId = null;
     let pointsUsed = 0;
@@ -41,7 +50,7 @@ const createOrderService = async (userId, shippingAddress, couponCode = null, us
 
     const newOrder = await Order.create({
       userId,
-      items: cart.items,
+      items: itemsToOrder,
       totalAmount: Math.round(finalAmount * 100) / 100,
       originalAmount: Math.round(totalAmount * 100) / 100,
       discountAmount: Math.round(discountAmount * 100) / 100,
@@ -62,9 +71,21 @@ const createOrderService = async (userId, shippingAddress, couponCode = null, us
       await User.findByIdAndUpdate(userId, { $inc: { loyaltyPoints: -pointsUsed } });
     }
 
-    // Clear the cart
-    cart.items = [];
+    // Remove only ordered items from the cart
+    if (productIds && Array.isArray(productIds) && productIds.length > 0) {
+      cart.items = cart.items.filter(item => !productIds.includes(String(item.productId)));
+    } else {
+      cart.items = [];
+    }
     await cart.save();
+
+    // Create notification
+    await Notification.create({
+      userId,
+      title: "Đặt hàng thành công",
+      message: `Đơn hàng #${newOrder._id.toString().substring(newOrder._id.toString().length - 8).toUpperCase()} trị giá $${newOrder.totalAmount.toFixed(2)} đã được đặt thành công.`,
+      orderId: newOrder._id
+    });
 
     return { EC: 0, DT: newOrder, EM: "Order placed successfully" };
   } catch (error) {
@@ -114,6 +135,17 @@ const cancelOrderService = async (userId, orderId) => {
         order.cancellationRequested = true;
       }
       await order.save();
+
+      // Create notification
+      await Notification.create({
+        userId,
+        title: order.status === 6 ? "Đơn hàng đã hủy" : "Yêu cầu hủy đơn hàng",
+        message: order.status === 6 
+          ? `Đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} đã được hủy thành công.`
+          : `Yêu cầu hủy đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} đang được chuẩn bị xử lý.`,
+        orderId: order._id
+      });
+
       return { EC: 0, DT: order, EM: "Order cancellation processed" };
     } else {
       return { EC: -1, DT: null, EM: "Cancellation time window (30 mins) has expired" };
@@ -146,6 +178,23 @@ const updateOrderStatusService = async (orderId, status) => {
         await User.findByIdAndUpdate(order.userId, { $inc: { loyaltyPoints: earnedPoints } });
       }
     }
+
+    // Create notification for status update
+    const statusNames = {
+      1: "Đơn mới",
+      2: "Đã xác nhận",
+      3: "Đang chuẩn bị",
+      4: "Đang giao",
+      5: "Đã giao",
+      6: "Đã hủy"
+    };
+    const statusName = statusNames[status] || "Cập nhật";
+    await Notification.create({
+      userId: order.userId,
+      title: `Cập nhật trạng thái đơn hàng: ${statusName}`,
+      message: `Đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} của bạn đã chuyển sang trạng thái: ${statusName}.`,
+      orderId: order._id
+    });
 
     return { EC: 0, DT: order, EM: "Order status updated" };
   } catch (error) {

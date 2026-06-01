@@ -18,6 +18,7 @@ import CategoryPage from './pages/category.jsx'
 import CartPage from './pages/cart.jsx'
 import CheckoutPage from './pages/checkout.jsx'
 import OrderHistoryPage from './pages/orderHistory.jsx'
+import AdminPage from './pages/admin.jsx'
 import { Provider } from 'react-redux'
 import store from './store/store.js'
 
@@ -67,6 +68,10 @@ const router = createBrowserRouter([
   {
     path: "register",
     element: <RegisterPage />
+  },
+  {
+    path: "admin",
+    element: <AdminPage />
   }
 ], {
   future: {

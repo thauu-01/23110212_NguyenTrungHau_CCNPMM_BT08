@@ -20,10 +20,14 @@ const LoginPage = () => {
       
       if (result.success) {
         notification.success({
-          message: "LOGIN USER",
-          description: "Success"
+          message: "Đăng nhập thành công!",
+          description: result.user?.role === 'admin' ? 'Chào mừng Admin!' : 'Chào mừng trở lại!'
         });
-        navigate("/");
+        if (result.user?.role === 'admin') {
+          navigate("/admin");
+        } else {
+          navigate("/");
+        }
       } else {
         notification.error({
           message: "LOGIN USER",

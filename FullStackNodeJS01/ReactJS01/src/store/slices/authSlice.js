@@ -4,7 +4,8 @@ const initialState = {
   isAuthenticated: false,
   user: {
     email: '',
-    name: ''
+    name: '',
+    role: ''
   },
   access_token: localStorage.getItem('access_token') || null,
   appLoading: true,

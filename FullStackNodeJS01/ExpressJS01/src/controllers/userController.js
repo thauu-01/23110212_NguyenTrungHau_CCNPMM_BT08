@@ -19,8 +19,19 @@ const getUser = async (req, res) => {
 }
 
 const getAccount = async (req, res) => {
-
-  return res.status(200).json(req.user)
+  try {
+    const User = require('../models/user');
+    const user = await User.findById(req.user.id).select('-password');
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    return res.status(200).json({
+      id: user._id,
+      email: user.email,
+      name: user.name,
+      role: user.role
+    });
+  } catch (err) {
+    return res.status(500).json({ message: 'Server error' });
+  }
 }
 
 const updateUser = async (req, res) => {

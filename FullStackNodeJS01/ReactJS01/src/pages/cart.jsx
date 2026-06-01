@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, InputNumber, notification, Popconfirm, Spin } from 'antd';
+import { Button, InputNumber, notification, Popconfirm, Spin, Checkbox } from 'antd';
 import { DeleteOutlined, ShoppingOutlined, ArrowLeftOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import { getCartApi, updateCartItemApi, removeFromCartApi } from '../util/api';
 import { fetchCartSuccess, fetchCartStart, fetchCartFailure } from '../store/slices/cartSlice';
@@ -10,6 +10,8 @@ const CartPage = () => {
   const navigate = useNavigate();
   const { items, loading } = useSelector((state) => state.cart);
   const { isAuthenticated } = useSelector((state) => state.auth);
+  const [selectedProductIds, setSelectedProductIds] = useState([]);
+
   useEffect(() => {
     if (isAuthenticated) {
       loadCart();
@@ -17,6 +19,14 @@ const CartPage = () => {
       navigate('/login');
     }
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (items) {
+      // Pre-select all items in cart by default
+      setSelectedProductIds(items.map(item => item.productId));
+    }
+  }, [items]);
+
   const loadCart = async () => {
     try {
       dispatch(fetchCartStart());
@@ -55,7 +65,28 @@ const CartPage = () => {
       notification.error({ message: "Lỗi xóa sản phẩm" });
     }
   };
-  const subTotal = items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+
+  const handleToggleSelect = (productId) => {
+    setSelectedProductIds(prev => 
+      prev.includes(productId) ? prev.filter(id => id !== productId) : [...prev, productId]
+    );
+  };
+
+  const handleToggleSelectAll = (checked) => {
+    setSelectedProductIds(checked ? items.map(item => item.productId) : []);
+  };
+
+  const handleProceedCheckout = () => {
+    if (selectedProductIds.length === 0) {
+      notification.warning({ message: 'Vui lòng chọn ít nhất một sản phẩm để thanh toán' });
+      return;
+    }
+    localStorage.setItem('selected_checkout_items', JSON.stringify(selectedProductIds));
+    navigate('/checkout');
+  };
+
+  const selectedItems = items?.filter(item => selectedProductIds.includes(item.productId)) || [];
+  const subTotal = selectedItems.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
   if (loading) {
     return (
       <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -89,6 +120,25 @@ const CartPage = () => {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '32px', alignItems: 'start' }}>
             {/* Cart Items */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{
+                background: 'white',
+                borderRadius: '16px',
+                padding: '14px 28px',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+                border: '1px solid #e2e8f0',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px'
+              }}>
+                <Checkbox
+                  checked={items.length > 0 && selectedProductIds.length === items.length}
+                  indeterminate={selectedProductIds.length > 0 && selectedProductIds.length < items.length}
+                  onChange={e => handleToggleSelectAll(e.target.checked)}
+                >
+                  <span style={{ fontWeight: 600, fontSize: '15px', color: '#475569' }}>Chọn tất cả ({items.length} sản phẩm)</span>
+                </Checkbox>
+              </div>
+
               {items.map((item, index) => (
                 <div key={item.productId} style={{ 
                   background: 'white', 
@@ -102,6 +152,10 @@ const CartPage = () => {
                   transition: 'all 0.3s',
                   animation: `fadeIn 0.4s ease-out ${index * 0.1}s both`
                 }}>
+                  <Checkbox 
+                    checked={selectedProductIds.includes(item.productId)}
+                    onChange={() => handleToggleSelect(item.productId)}
+                  />
                   {/* Image */}
                   <div style={{ 
                     width: '120px', height: '120px', 
@@ -194,7 +248,7 @@ const CartPage = () => {
               </h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '16px', color: '#64748b' }}>
-                  <span>Tạm tính ({items.length} sản phẩm)</span>
+                  <span>Tạm tính ({selectedItems.length} sản phẩm)</span>
                   <span style={{ fontWeight: 600, color: '#334155' }}>${subTotal.toFixed(2)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '16px', color: '#64748b' }}>
@@ -212,7 +266,7 @@ const CartPage = () => {
                 type="primary"
                 size="large"
                 block
-                onClick={() => navigate('/checkout')}
+                onClick={handleProceedCheckout}
                 style={{ 
                   height: '56px', fontSize: '17px', fontWeight: 700,
                   borderRadius: '16px',

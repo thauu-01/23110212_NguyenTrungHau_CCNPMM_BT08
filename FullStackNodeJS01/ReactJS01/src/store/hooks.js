@@ -63,11 +63,12 @@ export const useAuthActions = () => {
         dispatch(loginSuccess({
           user: {
             email: res?.user?.email ?? '',
-            name: res?.user?.name ?? ''
+            name: res?.user?.name ?? '',
+            role: res?.user?.role ?? ''
           },
           access_token: res.access_token
         }));
-        return { success: true, message: 'Login successful' };
+        return { success: true, message: 'Login successful', user: { email: res?.user?.email, name: res?.user?.name, role: res?.user?.role } };
       } else {
         dispatch(loginFailure(res?.EM ?? 'Login failed'));
         return { success: false, message: res?.EM ?? 'Login failed' };
@@ -117,9 +118,10 @@ export const useAuthActions = () => {
       if (res && res.email) {
         dispatch(getAccountSuccess({
           email: res.email,
-          name: res.name
+          name: res.name,
+          role: res.role
         }));
-        return { success: true, user: { email: res.email, name: res.name } };
+        return { success: true, user: { email: res.email, name: res.name, role: res.role } };
       } else {
         dispatch(getAccountFailure());
         return { success: false, user: null };

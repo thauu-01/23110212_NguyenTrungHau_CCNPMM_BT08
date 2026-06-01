@@ -8,13 +8,13 @@ const {
 
 const createOrder = async (req, res) => {
   const userId = req.user.id;
-  const { shippingAddress, couponCode, usePoints } = req.body;
+  const { shippingAddress, couponCode, usePoints, productIds } = req.body;
 
   if (!shippingAddress) {
     return res.status(400).json({ EC: 1, EM: "Shipping address is required" });
   }
 
-  const result = await createOrderService(userId, shippingAddress, couponCode || null, usePoints || 0);
+  const result = await createOrderService(userId, shippingAddress, couponCode || null, usePoints || 0, productIds || null);
   return res.status(200).json(result);
 };
 

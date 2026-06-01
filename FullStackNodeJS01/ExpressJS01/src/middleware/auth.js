@@ -29,6 +29,7 @@ const auth = (req, res, next) => {
         id: decoded.id,
         email: decoded.email,
         name: decoded.name,
+        role: decoded.role,
         createdby: "holdonit"
       }
       tokenVerified = true;

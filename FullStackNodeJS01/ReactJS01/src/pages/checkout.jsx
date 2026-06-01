@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { Form, Input, Button, notification, Spin } from 'antd';
+import { Form, Input, Button, notification, Spin, Select } from 'antd';
 import {
-  createOrderApi, getCartApi, applyCouponApi, getLoyaltyPointsApi
+  createOrderApi, getCartApi, applyCouponApi, getLoyaltyPointsApi, getUserCouponsApi
 } from '../util/api';
 import { fetchCartSuccess } from '../store/slices/cartSlice';
 import {
@@ -18,6 +18,11 @@ const CheckoutPage = () => {
   const { items } = useSelector(s => s.cart);
   const { isAuthenticated } = useSelector(s => s.auth);
 
+  const selectedIds = JSON.parse(localStorage.getItem("selected_checkout_items") || "[]");
+  const checkoutItems = selectedIds.length > 0 
+    ? items.filter(item => selectedIds.includes(item.productId)) 
+    : items;
+
   const [submitting, setSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(false);
 
@@ -25,6 +30,8 @@ const CheckoutPage = () => {
   const [couponInput, setCouponInput] = useState('');
   const [couponApplying, setCouponApplying] = useState(false);
   const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, discountAmount }
+  const [availableCoupons, setAvailableCoupons] = useState([]);
+  const [searchText, setSearchText] = useState('');
 
   // Loyalty points state
   const [loyaltyInfo, setLoyaltyInfo] = useState(null);       // { loyaltyPoints, equivalentDollar }
@@ -37,6 +44,7 @@ const CheckoutPage = () => {
     } else {
       loadCart();
       loadLoyaltyPoints();
+      loadCoupons();
     }
   }, [isAuthenticated]);
 
@@ -56,17 +64,25 @@ const CheckoutPage = () => {
     setPointsLoading(false);
   };
 
-  const subTotal = items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+  const loadCoupons = async () => {
+    try {
+      const res = await getUserCouponsApi();
+      if (res?.EC === 0) setAvailableCoupons(res.DT || []);
+    } catch (_) {}
+  };
+
+  const subTotal = checkoutItems?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
   const pointsDiscount = usePoints / 100;          // 100 pts = $1
   const couponDiscount = appliedCoupon?.discountAmount || 0;
   const totalDiscount = couponDiscount + pointsDiscount;
   const finalTotal = Math.max(0, subTotal - totalDiscount);
 
-  const handleApplyCoupon = async () => {
-    if (!couponInput.trim()) return;
+  const handleApplyCoupon = async (code) => {
+    const targetCode = typeof code === 'string' ? code : couponInput;
+    if (!targetCode || !targetCode.trim()) return;
     setCouponApplying(true);
     try {
-      const res = await applyCouponApi(couponInput.trim(), subTotal);
+      const res = await applyCouponApi(targetCode.trim(), subTotal);
       if (res?.EC === 0) {
         setAppliedCoupon({ code: res.DT.code, discountAmount: res.DT.discountAmount });
         notification.success({ message: `🎟️ Áp dụng thành công! Giảm $${res.DT.discountAmount.toFixed(2)}` });
@@ -96,8 +112,8 @@ const CheckoutPage = () => {
   };
 
   const handlePlaceOrder = async (values) => {
-    if (items.length === 0) {
-      notification.warning({ message: 'Giỏ hàng trống' });
+    if (checkoutItems.length === 0) {
+      notification.warning({ message: 'Giỏ hàng trống hoặc chưa chọn sản phẩm để thanh toán' });
       return;
     }
     setSubmitting(true);
@@ -105,13 +121,15 @@ const CheckoutPage = () => {
       const res = await createOrderApi({
         shippingAddress: values.address,
         couponCode: appliedCoupon?.code || null,
-        usePoints: usePoints || 0
+        usePoints: usePoints || 0,
+        productIds: selectedIds.length > 0 ? selectedIds : null
       });
       if (res?.EC === 0) {
         notification.success({
           message: '🎉 Đặt Hàng Thành Công!',
           description: `Tổng thanh toán: $${finalTotal.toFixed(2)}. Thanh toán COD khi nhận hàng.`
         });
+        localStorage.removeItem('selected_checkout_items');
         dispatch(fetchCartSuccess([]));
         setOrderSuccess(true);
       } else {
@@ -213,13 +231,36 @@ const CheckoutPage = () => {
                         style={{ color: '#dc2626' }} />
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <Input
-                        placeholder="Nhập mã giảm giá..."
-                        value={couponInput}
-                        onChange={e => setCouponInput(e.target.value.toUpperCase())}
-                        onPressEnter={handleApplyCoupon}
-                        style={{ borderRadius: '12px', fontSize: '15px', height: '48px', border: '2px solid #e2e8f0', fontFamily: 'monospace', letterSpacing: '1px' }}
+                    <div style={{ display: 'flex', gap: '12px', width: '100%' }}>
+                      <Select
+                        size="large"
+                        showSearch
+                        placeholder="Chọn hoặc nhập mã giảm giá..."
+                        value={couponInput || undefined}
+                        onChange={val => { setCouponInput(val); setSearchText(''); handleApplyCoupon(val); }}
+                        onSearch={val => setSearchText(val)}
+                        style={{ flex: 1, height: '48px' }}
+                        styles={{ popup: { root: { minWidth: 320 } } }}
+                        options={[
+                          ...availableCoupons.map(c => ({
+                            value: c.code,
+                            label: (
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontWeight: 700, fontFamily: 'monospace' }}>{c.code}</span>
+                                <span style={{ fontSize: '12px', color: '#6366f1' }}>
+                                  {c.type === 'percent' ? `Giảm ${c.value}%` : `Giảm $${c.value}`} (Đơn từ ${c.minOrderAmount})
+                                </span>
+                              </div>
+                            )
+                          })),
+                          ...(searchText && !availableCoupons.some(c => c.code.toUpperCase() === searchText.toUpperCase()) ? [{
+                            value: searchText.toUpperCase(),
+                            label: `🎟️ Dùng mã: "${searchText.toUpperCase()}"`
+                          }] : [])
+                        ]}
+                        filterOption={(input, option) =>
+                          String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())
+                        }
                       />
                       <Button onClick={handleApplyCoupon} loading={couponApplying}
                         style={{ height: '48px', padding: '0 24px', borderRadius: '12px', fontWeight: 700, background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', color: 'white', border: 'none' }}>
@@ -282,7 +323,7 @@ const CheckoutPage = () => {
                 </div>
 
                 <Button type="primary" htmlType="submit" size="large" block loading={submitting}
-                  disabled={items?.length === 0}
+                  disabled={checkoutItems?.length === 0}
                   style={{ height: '56px', fontSize: '17px', fontWeight: 700, borderRadius: '16px', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', border: 'none', boxShadow: '0 8px 30px rgba(99,102,241,0.35)' }}>
                   Đặt Hàng Ngay — ${finalTotal.toFixed(2)}
                 </Button>
@@ -294,7 +335,7 @@ const CheckoutPage = () => {
           <div style={{ background: 'white', borderRadius: '24px', padding: '32px', boxShadow: '0 4px 24px rgba(0,0,0,0.06)', border: '1px solid #e2e8f0', position: 'sticky', top: '180px' }}>
             <h2 style={{ fontSize: '22px', fontWeight: 800, color: '#1e293b', marginBottom: '24px' }}>Đơn Hàng Của Bạn</h2>
             <div style={{ maxHeight: '320px', overflowY: 'auto', paddingRight: '8px', marginBottom: '24px' }}>
-              {items?.map(item => (
+              {checkoutItems?.map(item => (
                 <div key={item.productId} style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '14px 0', borderBottom: '1px solid #f1f5f9' }}>
                   <div style={{ width: '64px', height: '64px', borderRadius: '12px', overflow: 'hidden', flexShrink: 0, background: '#f1f5f9' }}>
                     <img src={item.image} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />

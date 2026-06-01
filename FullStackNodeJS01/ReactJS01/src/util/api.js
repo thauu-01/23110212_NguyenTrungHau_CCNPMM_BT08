@@ -54,6 +54,26 @@ const getAllCouponsApi   = () => instance.get("/v1/api/coupons/all");
 // Loyalty Points APIs
 const getLoyaltyPointsApi = () => instance.get("/v1/api/loyalty-points");
 
+// Notification APIs
+const getNotificationsApi = () => instance.get("/v1/api/notifications");
+const markNotificationReadApi = (id) => instance.put(`/v1/api/notifications/${id}/read`);
+const markAllNotificationsReadApi = () => instance.put("/v1/api/notifications/read-all");
+
+// Admin APIs
+const adminGetProductsApi     = (params) => instance.get('/v1/api/admin/products', { params });
+const adminCreateProductApi   = (data) => instance.post('/v1/api/admin/products', data);
+const adminUpdateProductApi   = (id, data) => instance.put(`/v1/api/admin/products/${id}`, data);
+const adminDeleteProductApi   = (id) => instance.delete(`/v1/api/admin/products/${id}`);
+
+const adminGetOrdersApi       = (params) => instance.get('/v1/api/admin/orders', { params });
+const adminUpdateOrderStatusApi = (id, status) => instance.put(`/v1/api/admin/orders/${id}/status`, { status });
+
+const adminGetCouponsApi      = () => instance.get('/v1/api/admin/coupons');
+const adminCreateCouponApi    = (data) => instance.post('/v1/api/admin/coupons', data);
+const adminToggleCouponApi    = (id) => instance.put(`/v1/api/admin/coupons/${id}/toggle`);
+
+const adminGetUsersApi        = () => instance.get('/v1/api/admin/users');
+
 export {
   createUserApi, loginApi, getUserApi,
   getAllProductsApi, getProductByIdApi, searchAndFilterProductsApi,
@@ -65,5 +85,9 @@ export {
   createOrderApi, getOrderHistoryApi, getOrderByIdApi, cancelOrderApi, updateOrderStatusApi,
   createReviewApi, getProductReviewsApi, getUserReviewsApi,
   applyCouponApi, getUserCouponsApi, createCouponApi, getAllCouponsApi,
-  getLoyaltyPointsApi,
+  getLoyaltyPointsApi, getNotificationsApi, markNotificationReadApi, markAllNotificationsReadApi,
+  adminGetProductsApi, adminCreateProductApi, adminUpdateProductApi, adminDeleteProductApi,
+  adminGetOrdersApi, adminUpdateOrderStatusApi,
+  adminGetCouponsApi, adminCreateCouponApi, adminToggleCouponApi,
+  adminGetUsersApi
 };

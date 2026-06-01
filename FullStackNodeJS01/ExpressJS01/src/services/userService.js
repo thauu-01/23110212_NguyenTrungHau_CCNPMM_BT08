@@ -21,7 +21,7 @@ const createUserService = async (name, email, password) => {
       name: name,
       email: email,
       password: hashPassword,
-      role: "User"
+      role: "user"
     })
     return {
       EC: 0,
@@ -53,7 +53,8 @@ const loginService = async (email1, password) => {
         const payload = {
           id: user._id,
           email: user.email,
-          name: user.name
+          name: user.name,
+          role: user.role
         }
         const access_token = jwt.sign(
           payload,
@@ -67,7 +68,8 @@ const loginService = async (email1, password) => {
           access_token,
           user: {
             email: user.email,
-            name: user.name
+            name: user.name,
+            role: user.role
           }
         };
       }

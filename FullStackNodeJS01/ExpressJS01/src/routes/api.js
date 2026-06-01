@@ -26,6 +26,14 @@ const { getCart, addToCart, updateCartItem, removeFromCart, clearCart } = requir
 const { createOrder, getOrderHistory, getOrderById, cancelOrder, updateOrderStatus } = require('../controllers/orderController');
 const { createReview, getProductReviews, getUserReviews } = require('../controllers/reviewController');
 const { applyCoupon, getUserCoupons, createCoupon, getAllCoupons, getLoyaltyPoints } = require('../controllers/couponController');
+const { getNotifications, markAsRead, markAllAsRead } = require('../controllers/notificationController');
+const adminAuth = require('../middleware/adminAuth');
+const {
+  adminGetAllProducts, adminCreateProduct, adminUpdateProduct, adminDeleteProduct,
+  adminGetAllOrders, adminUpdateOrderStatus,
+  adminGetAllCoupons, adminCreateCoupon, adminToggleCoupon,
+  adminGetAllUsers
+} = require('../controllers/adminController');
 
 // All routes go through auth middleware
 routerAPI.all("*", auth);
@@ -72,8 +80,32 @@ routerAPI.get("/wishlist", getWishlist);
 // Viewed products (protected)
 routerAPI.get("/viewed-products", getViewedProducts);
 
+// Notification routes (protected)
+routerAPI.get("/notifications", getNotifications);
+routerAPI.put("/notifications/read-all", markAllAsRead);
+routerAPI.put("/notifications/:id/read", markAsRead);
+
 // Seed route (for development)
 routerAPI.post("/seed", createSeedData);
+
+// ─── ADMIN ROUTES (require role: admin) ─────────────────────────────────────
+// Products admin CRUD
+routerAPI.get("/admin/products", adminAuth, adminGetAllProducts);
+routerAPI.post("/admin/products", adminAuth, adminCreateProduct);
+routerAPI.put("/admin/products/:id", adminAuth, adminUpdateProduct);
+routerAPI.delete("/admin/products/:id", adminAuth, adminDeleteProduct);
+
+// Orders admin
+routerAPI.get("/admin/orders", adminAuth, adminGetAllOrders);
+routerAPI.put("/admin/orders/:id/status", adminAuth, adminUpdateOrderStatus);
+
+// Coupons admin
+routerAPI.get("/admin/coupons", adminAuth, adminGetAllCoupons);
+routerAPI.post("/admin/coupons", adminAuth, adminCreateCoupon);
+routerAPI.put("/admin/coupons/:id/toggle", adminAuth, adminToggleCoupon);
+
+// Users admin
+routerAPI.get("/admin/users", adminAuth, adminGetAllUsers);
 
 // Product routes (public - auth not required, but middleware still runs)
 routerAPI.get("/products", getAllProducts);
