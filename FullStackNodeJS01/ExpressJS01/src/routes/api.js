@@ -1,5 +1,5 @@
 const express = require('express');
-const { createUser, handleLogin, getUser, getAccount, updateUser } = require('../controllers/userController');
+const { createUser, handleLogin, getUser, getAccount, updateUser, handleRefreshToken, handleLogout } = require('../controllers/userController');
 const { 
   getAllProducts, 
   getProductById, 
@@ -30,16 +30,25 @@ const { getNotifications, markAsRead, markAllAsRead } = require('../controllers/
 const adminAuth = require('../middleware/adminAuth');
 const {
   adminGetAllProducts, adminCreateProduct, adminUpdateProduct, adminDeleteProduct,
-  adminGetAllOrders, adminUpdateOrderStatus,
+  adminGetAllOrders, adminUpdateOrderStatus, adminApproveCancel, adminRejectCancel,
   adminGetAllCoupons, adminCreateCoupon, adminToggleCoupon,
-  adminGetAllUsers
+  adminGetAllUsers,
+  adminGetRevenueStats, adminGetCashflow, adminGetNewCustomers, adminGetTopProducts,
 } = require('../controllers/adminController');
+const {
+  getAdminNotifications, markAllAdminNotificationsAsRead, getAdminStats
+} = require('../controllers/adminNotificationController');
+const { getChatHistory, getChatUsers } = require('../controllers/chatController');
 
 // All routes go through auth middleware
 routerAPI.all("*", auth);
 routerAPI.get("/", (req, res) => { return res.status(200).json("Hello world api") });
+routerAPI.get("/chat/history", getChatHistory);
+routerAPI.get("/chat/users", getChatUsers);
 routerAPI.post("/register", createUser);
 routerAPI.post("/login", handleLogin);
+routerAPI.post("/refresh", handleRefreshToken);
+routerAPI.post("/logout", handleLogout);
 routerAPI.get("/user", getUser);
 routerAPI.get("/account", delay, getAccount);
 routerAPI.put("/user/update", updateUser);
@@ -98,6 +107,13 @@ routerAPI.delete("/admin/products/:id", adminAuth, adminDeleteProduct);
 // Orders admin
 routerAPI.get("/admin/orders", adminAuth, adminGetAllOrders);
 routerAPI.put("/admin/orders/:id/status", adminAuth, adminUpdateOrderStatus);
+routerAPI.put("/admin/orders/:id/approve-cancel", adminAuth, adminApproveCancel);
+routerAPI.put("/admin/orders/:id/reject-cancel", adminAuth, adminRejectCancel);
+
+// Admin Notifications & Stats
+routerAPI.get("/admin/notifications", adminAuth, getAdminNotifications);
+routerAPI.put("/admin/notifications/read-all", adminAuth, markAllAdminNotificationsAsRead);
+routerAPI.get("/admin/stats", adminAuth, getAdminStats);
 
 // Coupons admin
 routerAPI.get("/admin/coupons", adminAuth, adminGetAllCoupons);
@@ -106,6 +122,12 @@ routerAPI.put("/admin/coupons/:id/toggle", adminAuth, adminToggleCoupon);
 
 // Users admin
 routerAPI.get("/admin/users", adminAuth, adminGetAllUsers);
+
+// Analytics admin
+routerAPI.get("/admin/analytics/revenue",      adminAuth, adminGetRevenueStats);
+routerAPI.get("/admin/analytics/cashflow",     adminAuth, adminGetCashflow);
+routerAPI.get("/admin/analytics/customers",    adminAuth, adminGetNewCustomers);
+routerAPI.get("/admin/analytics/top-products", adminAuth, adminGetTopProducts);
 
 // Product routes (public - auth not required, but middleware still runs)
 routerAPI.get("/products", getAllProducts);

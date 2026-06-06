@@ -8,7 +8,7 @@ const userSchema = new mongoose.Schema({
   loyaltyPoints: { type: Number, default: 0 },
   wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'product' }],
   viewedProducts: [{ type: mongoose.Schema.Types.ObjectId, ref: 'product' }],
-});
+}, { timestamps: true });
 
 const User = mongoose.model('user', userSchema);
 

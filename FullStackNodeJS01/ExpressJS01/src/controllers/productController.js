@@ -147,19 +147,19 @@ const trackProductView = async (req, res) => {
     const { id } = req.params;
     await Product.findByIdAndUpdate(id, { $inc: { views: 1 } });
 
-    // Save to user's viewed history if authenticated
-    if (req.user) {
-      const userId = req.user.id;
-      const user = await User.findById(userId);
-      if (user) {
-        if (!user.viewedProducts) {
-          user.viewedProducts = [];
+    // Save to user's viewed history if authenticated (non-fatal if it fails)
+    if (req.user?.id) {
+      try {
+        const user = await User.findById(req.user.id);
+        if (user) {
+          if (!Array.isArray(user.viewedProducts)) user.viewedProducts = [];
+          user.viewedProducts = user.viewedProducts.filter(p => p && String(p) !== String(id));
+          user.viewedProducts.unshift(id);
+          user.viewedProducts = user.viewedProducts.slice(0, 20);
+          await user.save();
         }
-        // Remove if already exists, then push to front, keep max 20
-        user.viewedProducts = user.viewedProducts.filter(p => p && String(p) !== String(id));
-        user.viewedProducts.unshift(id);
-        user.viewedProducts = user.viewedProducts.slice(0, 20);
-        await user.save();
+      } catch (historyErr) {
+        console.error('Failed to save view history (non-fatal):', historyErr.message);
       }
     }
 

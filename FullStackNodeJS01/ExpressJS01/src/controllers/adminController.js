@@ -2,7 +2,7 @@ const Product = require('../models/product');
 const Order = require('../models/order');
 const User = require('../models/user');
 const Coupon = require('../models/coupon');
-const { updateOrderStatusService } = require('../services/orderService');
+const { updateOrderStatusService, adminApproveCancelService, adminRejectCancelService } = require('../services/orderService');
 
 // ─── PRODUCT ADMIN CRUD ────────────────────────────────────────────────────
 
@@ -43,6 +43,20 @@ const adminUpdateProduct = async (req, res) => {
     updates.updatedAt = new Date();
     const product = await Product.findByIdAndUpdate(id, updates, { new: true });
     if (!product) return res.status(404).json({ EC: -1, EM: 'Sản phẩm không tồn tại', DT: null });
+    
+    // Emit real-time stock update
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.emit('product-stock-updated', {
+          productId: product._id,
+          stock: product.stock
+        });
+      }
+    } catch (e) {
+      console.error(e);
+    }
+
     return res.status(200).json({ EC: 0, EM: 'Cập nhật sản phẩm thành công', DT: product });
   } catch (error) {
     return res.status(500).json({ EC: -1, EM: error.message, DT: null });
@@ -85,10 +99,31 @@ const adminUpdateOrderStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
-    if (!status || ![1,2,3,4,5,6].includes(Number(status))) {
+    if (!status || ![1,2,3,4,5,6,7,8].includes(Number(status))) {
       return res.status(400).json({ EC: -1, EM: 'Trạng thái đơn hàng không hợp lệ', DT: null });
     }
     const result = await updateOrderStatusService(id, Number(status));
+    return res.status(200).json(result);
+  } catch (error) {
+    return res.status(500).json({ EC: -1, EM: error.message, DT: null });
+  }
+};
+
+const adminApproveCancel = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await adminApproveCancelService(id);
+    return res.status(200).json(result);
+  } catch (error) {
+    return res.status(500).json({ EC: -1, EM: error.message, DT: null });
+  }
+};
+
+const adminRejectCancel = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { rejectReason } = req.body;
+    const result = await adminRejectCancelService(id, rejectReason);
     return res.status(200).json(result);
   } catch (error) {
     return res.status(500).json({ EC: -1, EM: error.message, DT: null });
@@ -175,9 +210,293 @@ const adminGetAllUsers = async (req, res) => {
   }
 };
 
+// ─── ANALYTICS ADMIN ─────────────────────────────────────────────────────────
+
+/**
+ * GET /admin/analytics/revenue
+ * Query: period=day|week|month|year, startDate, endDate
+ * Returns: revenue over time grouped by period, order counts by status
+ */
+const adminGetRevenueStats = async (req, res) => {
+  try {
+    const { period = 'day', startDate, endDate } = req.query;
+
+    const now = new Date();
+    let start, end;
+
+    if (startDate && endDate) {
+      start = new Date(startDate);
+      end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+    } else {
+      end = new Date(now);
+      end.setHours(23, 59, 59, 999);
+      if (period === 'day') {
+        start = new Date(now);
+        start.setDate(start.getDate() - 29);
+        start.setHours(0, 0, 0, 0);
+      } else if (period === 'week') {
+        start = new Date(now);
+        start.setDate(start.getDate() - 83);
+        start.setHours(0, 0, 0, 0);
+      } else if (period === 'month') {
+        start = new Date(now);
+        start.setMonth(start.getMonth() - 11);
+        start.setDate(1);
+        start.setHours(0, 0, 0, 0);
+      } else {
+        start = new Date(now);
+        start.setFullYear(start.getFullYear() - 4);
+        start.setMonth(0, 1);
+        start.setHours(0, 0, 0, 0);
+      }
+    }
+
+    let groupId;
+    if (period === 'day') {
+      groupId = { year: { $year: '$createdAt' }, month: { $month: '$createdAt' }, day: { $dayOfMonth: '$createdAt' } };
+    } else if (period === 'week') {
+      groupId = { year: { $year: '$createdAt' }, week: { $isoWeek: '$createdAt' } };
+    } else if (period === 'month') {
+      groupId = { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } };
+    } else {
+      groupId = { year: { $year: '$createdAt' } };
+    }
+
+    const revenueByPeriod = await Order.aggregate([
+      { $match: { createdAt: { $gte: start, $lte: end }, status: { $nin: [6] } } },
+      { $group: {
+        _id: groupId,
+        revenue: { $sum: '$totalAmount' },
+        orderCount: { $sum: 1 },
+        avgOrderValue: { $avg: '$totalAmount' }
+      }},
+      { $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1, '_id.week': 1 } }
+    ]);
+
+    const ordersByStatus = await Order.aggregate([
+      { $match: { createdAt: { $gte: start, $lte: end } } },
+      { $group: { _id: '$status', count: { $sum: 1 }, totalAmount: { $sum: '$totalAmount' } } },
+      { $sort: { _id: 1 } }
+    ]);
+
+    const totalRevenue = await Order.aggregate([
+      { $match: { createdAt: { $gte: start, $lte: end }, status: { $nin: [6] } } },
+      { $group: { _id: null, total: { $sum: '$totalAmount' }, count: { $sum: 1 } } }
+    ]);
+
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const todayEnd   = new Date(); todayEnd.setHours(23, 59, 59, 999);
+    const todayRevenue = await Order.aggregate([
+      { $match: { createdAt: { $gte: todayStart, $lte: todayEnd }, status: { $nin: [6] } } },
+      { $group: { _id: null, total: { $sum: '$totalAmount' }, count: { $sum: 1 } } }
+    ]);
+
+    const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+    const monthRevenue = await Order.aggregate([
+      { $match: { createdAt: { $gte: monthStart, $lte: todayEnd }, status: { $nin: [6] } } },
+      { $group: { _id: null, total: { $sum: '$totalAmount' }, count: { $sum: 1 } } }
+    ]);
+
+    return res.status(200).json({
+      EC: 0, EM: 'Success',
+      DT: {
+        period, start, end,
+        revenueByPeriod,
+        ordersByStatus,
+        summary: {
+          totalRevenue:   totalRevenue[0]?.total  || 0,
+          totalOrders:    totalRevenue[0]?.count  || 0,
+          todayRevenue:   todayRevenue[0]?.total  || 0,
+          todayOrders:    todayRevenue[0]?.count  || 0,
+          monthRevenue:   monthRevenue[0]?.total  || 0,
+          monthOrders:    monthRevenue[0]?.count  || 0,
+        }
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ EC: -1, EM: error.message, DT: null });
+  }
+};
+
+/**
+ * GET /admin/analytics/cashflow
+ * Query: startDate, endDate
+ * Returns: pending (delivering), received (delivered → tiền vào ví), cancelled
+ */
+const adminGetCashflow = async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const now = new Date();
+    const start = startDate ? new Date(startDate)
+                            : (() => { const d = new Date(now); d.setDate(d.getDate() - 29); d.setHours(0,0,0,0); return d; })();
+    const end = endDate
+      ? (() => { const d = new Date(endDate); d.setHours(23,59,59,999); return d; })()
+      : (() => { const d = new Date(now); d.setHours(23,59,59,999); return d; })();
+
+    const cashflow = await Order.aggregate([
+      { $match: { createdAt: { $gte: start, $lte: end } } },
+      { $group: { _id: '$status', count: { $sum: 1 }, amount: { $sum: '$totalAmount' } } }
+    ]);
+
+    const delivering = cashflow.find(c => c._id === 4) || { count: 0, amount: 0 };
+    const delivered  = cashflow.find(c => c._id === 5) || { count: 0, amount: 0 };
+    const cancelled  = cashflow.find(c => c._id === 6) || { count: 0, amount: 0 };
+    const processing = cashflow.filter(c => [1,2,3].includes(c._id))
+      .reduce((acc, c) => ({ count: acc.count + c.count, amount: acc.amount + c.amount }), { count: 0, amount: 0 });
+
+    const dailyCashflow = await Order.aggregate([
+      { $match: { createdAt: { $gte: start, $lte: end }, status: { $in: [4, 5, 6] } } },
+      { $group: {
+        _id: {
+          year:   { $year: '$createdAt' },
+          month:  { $month: '$createdAt' },
+          day:    { $dayOfMonth: '$createdAt' },
+          status: '$status'
+        },
+        amount: { $sum: '$totalAmount' },
+        count:  { $sum: 1 }
+      }},
+      { $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 } }
+    ]);
+
+    const deliveredOrders = await Order.find({ createdAt: { $gte: start, $lte: end }, status: 5 })
+      .populate('userId', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    const deliveringOrders = await Order.find({ createdAt: { $gte: start, $lte: end }, status: 4 })
+      .populate('userId', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    return res.status(200).json({
+      EC: 0, EM: 'Success',
+      DT: {
+        start, end,
+        summary: {
+          processing: { count: processing.count, amount: processing.amount },
+          delivering: { count: delivering.count, amount: delivering.amount },
+          received:   { count: delivered.count,  amount: delivered.amount  },
+          cancelled:  { count: cancelled.count,  amount: cancelled.amount  },
+          totalReceivable: delivering.amount + processing.amount,
+        },
+        dailyCashflow,
+        deliveredOrders,
+        deliveringOrders,
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ EC: -1, EM: error.message, DT: null });
+  }
+};
+
+/**
+ * GET /admin/analytics/customers
+ * Query: period=day|month|year, startDate, endDate
+ */
+const adminGetNewCustomers = async (req, res) => {
+  try {
+    const { period = 'month', startDate, endDate } = req.query;
+    const now = new Date();
+    let start, end;
+
+    if (startDate && endDate) {
+      start = new Date(startDate);
+      end   = new Date(endDate); end.setHours(23, 59, 59, 999);
+    } else {
+      end = new Date(now); end.setHours(23, 59, 59, 999);
+      if (period === 'day') {
+        start = new Date(now); start.setDate(start.getDate() - 29); start.setHours(0,0,0,0);
+      } else if (period === 'month') {
+        start = new Date(now); start.setMonth(start.getMonth() - 11); start.setDate(1); start.setHours(0,0,0,0);
+      } else {
+        start = new Date(now); start.setFullYear(start.getFullYear() - 4); start.setMonth(0,1); start.setHours(0,0,0,0);
+      }
+    }
+
+    let groupId;
+    if (period === 'day') {
+      groupId = { year: { $year: '$createdAt' }, month: { $month: '$createdAt' }, day: { $dayOfMonth: '$createdAt' } };
+    } else if (period === 'month') {
+      groupId = { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } };
+    } else {
+      groupId = { year: { $year: '$createdAt' } };
+    }
+
+    const customersByPeriod = await User.aggregate([
+      { $match: { createdAt: { $gte: start, $lte: end } } },
+      { $group: { _id: groupId, count: { $sum: 1 } } },
+      { $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 } }
+    ]);
+
+    const totalCustomers = await User.countDocuments();
+    const newInRange     = await User.countDocuments({ createdAt: { $gte: start, $lte: end } });
+    const todayStart     = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const newToday       = await User.countDocuments({ createdAt: { $gte: todayStart } });
+    const monthStart     = new Date(); monthStart.setDate(1); monthStart.setHours(0,0,0,0);
+    const newMonth       = await User.countDocuments({ createdAt: { $gte: monthStart } });
+
+    return res.status(200).json({
+      EC: 0, EM: 'Success',
+      DT: { period, start, end, customersByPeriod, summary: { totalCustomers, newInRange, newToday, newMonth } }
+    });
+  } catch (error) {
+    return res.status(500).json({ EC: -1, EM: error.message, DT: null });
+  }
+};
+
+/**
+ * GET /admin/analytics/top-products
+ * Query: limit=10, startDate, endDate
+ */
+const adminGetTopProducts = async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const limit = parseInt(req.query.limit) || 10;
+
+    let matchStage = { status: { $nin: [6] } };
+    if (startDate && endDate) {
+      const start = new Date(startDate);
+      const end   = new Date(endDate); end.setHours(23,59,59,999);
+      matchStage.createdAt = { $gte: start, $lte: end };
+    }
+
+    const topByQuantity = await Order.aggregate([
+      { $match: matchStage },
+      { $unwind: '$items' },
+      { $group: {
+        _id: '$items.productId',
+        name:         { $first: '$items.name' },
+        image:        { $first: '$items.image' },
+        totalSold:    { $sum: '$items.quantity' },
+        totalRevenue: { $sum: { $multiply: ['$items.price', '$items.quantity'] } },
+        orderCount:   { $sum: 1 },
+        avgPrice:     { $avg: '$items.price' }
+      }},
+      { $sort: { totalSold: -1 } },
+      { $limit: limit }
+    ]);
+
+    const enriched = await Promise.all(topByQuantity.map(async (p) => {
+      const prod = await Product.findById(p._id)
+        .select('name images price salePrice category brand rating reviewCount stock sold').lean();
+      return { ...p, product: prod };
+    }));
+
+    return res.status(200).json({
+      EC: 0, EM: 'Success',
+      DT: { topProducts: enriched, total: enriched.length }
+    });
+  } catch (error) {
+    return res.status(500).json({ EC: -1, EM: error.message, DT: null });
+  }
+};
+
 module.exports = {
   adminGetAllProducts, adminCreateProduct, adminUpdateProduct, adminDeleteProduct,
-  adminGetAllOrders, adminUpdateOrderStatus,
+  adminGetAllOrders, adminUpdateOrderStatus, adminApproveCancel, adminRejectCancel,
   adminGetAllCoupons, adminCreateCoupon, adminToggleCoupon,
-  adminGetAllUsers
+  adminGetAllUsers,
+  adminGetRevenueStats, adminGetCashflow, adminGetNewCustomers, adminGetTopProducts,
 };

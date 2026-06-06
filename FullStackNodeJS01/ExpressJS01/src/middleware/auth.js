@@ -1,7 +1,7 @@
 require('dotenv').config();
 const jwt = require('jsonwebtoken');
 const auth = (req, res, next) => {
-  const white_lists = ["/", "/register", "/login", "/seed"];
+  const white_lists = ["/", "/register", "/login", "/seed", "/refresh", "/logout"];
   
   // Allow product routes without authentication (refined to not match wishlist/history sub-routes)
   const publicPatterns = [

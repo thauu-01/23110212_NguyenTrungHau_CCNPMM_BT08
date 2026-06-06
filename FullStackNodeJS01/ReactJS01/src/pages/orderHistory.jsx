@@ -9,15 +9,16 @@ import {
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 
-const getStatusConfig = (status, requestedCancel) => {
-  if (status === 3 && requestedCancel) return { color: '#f59e0b', bg: '#fef3c7', text: 'Yêu cầu hủy', icon: <ClockCircleOutlined /> };
+const getStatusConfig = (status) => {
   const configs = {
-    1: { color: '#3b82f6', bg: '#dbeafe', text: 'Đơn mới', icon: <ClockCircleOutlined /> },
-    2: { color: '#6366f1', bg: '#e0e7ff', text: 'Đã xác nhận', icon: <CheckCircleOutlined /> },
-    3: { color: '#f59e0b', bg: '#fef3c7', text: 'Đang chuẩn bị', icon: <ShoppingOutlined /> },
-    4: { color: '#8b5cf6', bg: '#ede9fe', text: 'Đang giao', icon: <CarOutlined /> },
-    5: { color: '#22c55e', bg: '#dcfce7', text: 'Đã giao', icon: <GiftOutlined /> },
-    6: { color: '#ef4444', bg: '#fee2e2', text: 'Đã hủy', icon: <CloseCircleOutlined /> }
+    1: { color: '#3b82f6', bg: '#dbeafe', text: 'Đơn mới',         icon: <ClockCircleOutlined /> },
+    2: { color: '#6366f1', bg: '#e0e7ff', text: 'Đã xác nhận',     icon: <CheckCircleOutlined /> },
+    3: { color: '#f59e0b', bg: '#fef3c7', text: 'Đang chuẩn bị',   icon: <ShoppingOutlined /> },
+    4: { color: '#8b5cf6', bg: '#ede9fe', text: 'Đang giao',        icon: <CarOutlined /> },
+    5: { color: '#22c55e', bg: '#dcfce7', text: 'Đã giao',          icon: <GiftOutlined /> },
+    6: { color: '#ef4444', bg: '#fee2e2', text: 'Đã hủy',           icon: <CloseCircleOutlined /> },
+    7: { color: '#f59e0b', bg: '#fef3c7', text: 'Chờ duyệt hủy',   icon: <ClockCircleOutlined /> },
+    8: { color: '#dc2626', bg: '#fee2e2', text: 'Từ chối hủy',      icon: <CloseCircleOutlined /> },
   };
   return configs[status] || configs[1];
 };
@@ -34,6 +35,10 @@ const OrderHistoryPage = () => {
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [myReviews, setMyReviews] = useState([]); // list of { orderId+productId already reviewed }
+
+  // Cancellation state
+  const [cancelModal, setCancelModal] = useState({ open: false, orderId: null });
+  const [cancelReason, setCancelReason] = useState('');
 
   const { isAuthenticated } = useSelector(s => s.auth);
   const navigate = useNavigate();
@@ -68,12 +73,19 @@ const OrderHistoryPage = () => {
   const isReviewed = (orderId, productId) =>
     myReviews.some(r => String(r.orderId) === String(orderId) && String(r.productId?._id || r.productId) === String(productId));
 
-  const handleCancelOrder = async (orderId) => {
+  const openCancelModal = (orderId) => {
+    setCancelReason('');
+    setCancelModal({ open: true, orderId });
+  };
+
+  const handleCancelSubmit = async () => {
+    if (!cancelReason.trim()) return notification.warning({ message: 'Vui lòng nhập lý do hủy đơn hàng' });
     try {
-      const res = await cancelOrderApi(orderId);
+      const res = await cancelOrderApi(cancelModal.orderId, cancelReason.trim());
       if (res?.EC === 0) {
-        notification.success({ message: 'Xử lý hủy đơn hàng thành công' });
+        notification.success({ message: 'Đã gửi yêu cầu hủy đơn hàng thành công' });
         fetchOrders();
+        setCancelModal({ open: false, orderId: null });
         setIsModalVisible(false);
       } else {
         notification.error({ message: res?.EM || 'Không thể hủy đơn hàng' });
@@ -141,8 +153,9 @@ const OrderHistoryPage = () => {
   };
 
   const canCancel = (record) => {
-    if (record.status >= 4 || record.status === 6) return false;
-    return dayjs().diff(dayjs(record.createdAt), 'minute') <= 30;
+    if (!record) return false;
+    const blocked = [5, 6, 7, 8];
+    return !blocked.includes(record.status);
   };
 
   const statusSteps = [
@@ -177,7 +190,7 @@ const OrderHistoryPage = () => {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {orders.map((order, index) => {
-              const statusConfig = getStatusConfig(order.status, order.cancellationRequested);
+              const statusConfig = getStatusConfig(order.status);
               return (
                 <div key={order._id} style={{ background: 'white', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 2px 16px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0', animation: `fadeIn 0.4s ease-out ${index * 0.08}s both` }}>
                   {/* Order Header */}
@@ -275,7 +288,7 @@ const OrderHistoryPage = () => {
               )}
 
               {/* Status Progress */}
-              {selectedOrder.status !== 6 && (
+              {![6, 7, 8].includes(selectedOrder.status) && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '28px 20px', background: '#fafbfc', borderRadius: '16px', marginBottom: '28px' }}>
                   {statusSteps.map((step, i) => (
                     <React.Fragment key={i}>
@@ -293,7 +306,19 @@ const OrderHistoryPage = () => {
 
               {selectedOrder.status === 6 && (
                 <div style={{ textAlign: 'center', padding: '20px', background: '#fee2e2', borderRadius: '14px', marginBottom: '24px', fontSize: '16px', fontWeight: 700, color: '#dc2626' }}>
-                  ❌ Đơn hàng này đã bị hủy
+                  ❌ Đơn hàng này đã bị hủy {selectedOrder.cancellationReason ? `(Lý do: "${selectedOrder.cancellationReason}")` : ''}
+                </div>
+              )}
+
+              {selectedOrder.status === 7 && (
+                <div style={{ textAlign: 'center', padding: '20px', background: '#fef3c7', borderRadius: '14px', marginBottom: '24px', fontSize: '16px', fontWeight: 700, color: '#d97706' }}>
+                  ⏳ Đang chờ duyệt hủy đơn hàng. Lý do: "{selectedOrder.cancellationReason}"
+                </div>
+              )}
+
+              {selectedOrder.status === 8 && (
+                <div style={{ textAlign: 'center', padding: '20px', background: '#fee2e2', borderRadius: '14px', marginBottom: '24px', fontSize: '16px', fontWeight: 700, color: '#dc2626' }}>
+                  ❌ Yêu cầu hủy đơn hàng bị từ chối. Lý do: "{selectedOrder.cancellationRejectReason}"
                 </div>
               )}
 
@@ -338,13 +363,10 @@ const OrderHistoryPage = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '20px', borderTop: '2px solid #f1f5f9' }}>
                 <div>
                   {canCancel(selectedOrder) && (
-                    <Popconfirm title="Hủy đơn hàng" description="Bạn có chắc muốn hủy đơn hàng này?"
-                      onConfirm={() => handleCancelOrder(selectedOrder._id)} okText="Hủy đơn" cancelText="Không">
-                      <Button danger size="large"
-                        style={{ height: '48px', padding: '0 28px', fontSize: '15px', fontWeight: 700, borderRadius: '12px' }}>
-                        {selectedOrder.status === 3 ? 'Gửi Yêu Cầu Hủy' : 'Hủy Đơn Hàng'}
-                      </Button>
-                    </Popconfirm>
+                    <Button danger size="large" onClick={() => openCancelModal(selectedOrder._id)}
+                      style={{ height: '48px', padding: '0 28px', fontSize: '15px', fontWeight: 700, borderRadius: '12px' }}>
+                      Yêu Cầu Hủy Đơn Hàng
+                    </Button>
                   )}
                 </div>
                 <div style={{ textAlign: 'right' }}>
@@ -415,6 +437,55 @@ const OrderHistoryPage = () => {
               style={{ height: '52px', fontSize: '16px', fontWeight: 700, borderRadius: '14px', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', border: 'none', boxShadow: '0 8px 24px rgba(99,102,241,0.3)' }}>
               Gửi Đánh Giá
             </Button>
+          </div>
+        </Modal>
+
+        {/* Cancel Reason Modal */}
+        <Modal
+          title={null}
+          open={cancelModal.open}
+          onCancel={() => setCancelModal({ open: false, orderId: null })}
+          footer={null}
+          width={480}
+          style={{ top: 80 }}
+        >
+          <div style={{ textAlign: 'center', paddingBottom: 8 }}>
+            <div style={{ fontSize: '48px', marginBottom: '8px' }}>⚠️</div>
+            <h2 style={{ fontSize: '22px', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>Yêu Cầu Hủy Đơn Hàng</h2>
+            <p style={{ fontSize: '15px', color: '#64748b', marginBottom: '28px' }}>
+              Vui lòng cho chúng tôi biết lý do bạn muốn hủy đơn hàng này.
+            </p>
+
+            <div style={{ marginBottom: '28px', textAlign: 'left' }}>
+              <p style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b', marginBottom: '12px' }}>Lý do hủy đơn</p>
+              <Input.TextArea
+                rows={4}
+                placeholder="Ví dụ: Tôi muốn đổi size, tôi đặt nhầm sản phẩm..."
+                value={cancelReason}
+                onChange={e => setCancelReason(e.target.value)}
+                style={{ borderRadius: '12px', fontSize: '15px' }}
+              />
+            </div>
+
+            <div style={{ padding: '14px 20px', background: '#fef3c7', borderRadius: '12px', marginBottom: '24px', border: '1px solid #fcd34d', textAlign: 'left' }}>
+              <p style={{ fontSize: '13px', color: '#92400e', fontWeight: 600, margin: 0 }}>
+                ℹ️ Yêu cầu hủy sẽ được gửi đến admin để xét duyệt. Bạn sẽ nhận thông báo kết quả sớm nhất.
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', gap: 12 }}>
+              <Button block size="large" onClick={() => setCancelModal({ open: false, orderId: null })}
+                style={{ height: '52px', fontSize: '15px', fontWeight: 600, borderRadius: '14px' }}>
+                Không hủy
+              </Button>
+              <Button
+                type="primary" danger block size="large"
+                onClick={handleCancelSubmit}
+                disabled={!cancelReason.trim()}
+                style={{ height: '52px', fontSize: '15px', fontWeight: 700, borderRadius: '14px' }}>
+                Gửi Yêu Cầu Hủy
+              </Button>
+            </div>
           </div>
         </Modal>
       </div>

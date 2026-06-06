@@ -3,12 +3,13 @@ import { Menu, Input, Dropdown, Button, Badge } from 'antd';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { SearchOutlined, ShoppingCartOutlined, UserOutlined, HistoryOutlined, LogoutOutlined, BellOutlined, CheckOutlined } from '@ant-design/icons';
-import { logout } from '../../store/slices/authSlice';
+import { useAuthActions } from '../../store/hooks';
 import { fetchCartStart, fetchCartSuccess, fetchCartFailure } from '../../store/slices/cartSlice';
 import { getCartApi, getNotificationsApi, markNotificationReadApi, markAllNotificationsReadApi } from '../../util/api';
 const Header = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const { logout } = useAuthActions();
   const { isAuthenticated, user } = useSelector(state => state.auth);
   const [searchValue, setSearchValue] = useState("");
   const { items: cartItems } = useSelector(state => state.cart);
@@ -188,8 +189,8 @@ const Header = () => {
       loadCart();
     }
   }, [isAuthenticated, dispatch]);
-  const handleLogout = () => {
-    dispatch(logout());
+  const handleLogout = async () => {
+    await logout();
     navigate("/");
   };
   const handleSearch = () => {

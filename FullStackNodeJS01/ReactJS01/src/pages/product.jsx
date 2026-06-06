@@ -20,6 +20,8 @@ import {
   getProductReviewsApi
 } from '../util/api';
 
+import { connectSocket } from '../util/socket';
+
 const StarBar = ({ star, count, total }) => {
   const pct = total > 0 ? Math.round((count / total) * 100) : 0;
   return (
@@ -41,6 +43,7 @@ const ProductDetailPage = () => {
   const { isAuthenticated } = useSelector(state => state.auth);
 
   const [quantity, setQuantity] = useState(1);
+  const [currentStock, setCurrentStock] = useState(0);
   const [thumbsSwiper, setThumbsSwiper] = useState(null);
   const [inWishlist, setInWishlist] = useState(false);
   const [wishlistLoading, setWishlistLoading] = useState(false);
@@ -52,6 +55,12 @@ const ProductDetailPage = () => {
   const [ratingStats, setRatingStats] = useState([]);
 
   useEffect(() => {
+    if (product) {
+      setCurrentStock(product.stock || 0);
+    }
+  }, [product]);
+
+  useEffect(() => {
     if (id) {
       fetchProductById(id).catch(() => notification.error({ message: 'Không thể tải sản phẩm' }));
       trackProductViewApi(id).catch(() => {});
@@ -59,6 +68,25 @@ const ProductDetailPage = () => {
       loadReviews(id, 1);
       if (isAuthenticated) checkWishlistStatus(id);
     }
+
+    // Connect socket and listen to stock updates
+    const s = connectSocket();
+    const handleStockUpdate = (data) => {
+      if (data && data.productId === id) {
+        setCurrentStock(data.stock);
+        notification.info({
+          message: 'Cập nhật tồn kho',
+          description: `Sản phẩm này vừa có cập nhật số lượng tồn kho mới: ${data.stock} sản phẩm`,
+          placement: 'bottomRight'
+        });
+      }
+    };
+
+    s.on('product-stock-updated', handleStockUpdate);
+
+    return () => {
+      s.off('product-stock-updated', handleStockUpdate);
+    };
   }, [id]);
 
   const loadSimilar = async (productId) => {
@@ -258,8 +286,8 @@ const ProductDetailPage = () => {
 
                 {/* Stock Info */}
                 <div style={{ marginBottom: '24px', display: 'flex', gap: '16px', alignItems: 'center' }}>
-                  <div style={{ padding: '10px 20px', borderRadius: '12px', background: product.stock > 0 ? '#dcfce7' : '#fee2e2', color: product.stock > 0 ? '#166534' : '#991b1b', fontSize: '15px', fontWeight: 700 }}>
-                    {product.stock > 0 ? `✓ Còn ${product.stock} sản phẩm` : '✗ Hết hàng'}
+                  <div style={{ padding: '10px 20px', borderRadius: '12px', background: currentStock > 0 ? '#dcfce7' : '#fee2e2', color: currentStock > 0 ? '#166534' : '#991b1b', fontSize: '15px', fontWeight: 700 }}>
+                    {currentStock > 0 ? `✓ Còn ${currentStock} sản phẩm` : '✗ Hết hàng'}
                   </div>
                 </div>
 
@@ -283,14 +311,14 @@ const ProductDetailPage = () => {
                 {/* Quantity Selector */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '28px', padding: '16px 24px', background: '#f8fafc', borderRadius: '16px' }}>
                   <span style={{ fontSize: '16px', fontWeight: 700, color: '#1e293b' }}>Số lượng:</span>
-                  <InputNumber min={1} max={product.stock} value={quantity} onChange={(val) => setQuantity(val)}
-                    size="large" style={{ width: '100px', borderRadius: '12px' }} disabled={product.stock === 0} />
+                  <InputNumber min={1} max={currentStock} value={quantity} onChange={(val) => setQuantity(val)}
+                    size="large" style={{ width: '100px', borderRadius: '12px' }} disabled={currentStock === 0} />
                 </div>
 
                 {/* Action Buttons */}
                 <div style={{ display: 'flex', gap: '16px' }}>
                   <Button type="primary" size="large" icon={<ShoppingCartOutlined />}
-                    onClick={handleAddToCart} disabled={product.stock === 0}
+                    onClick={handleAddToCart} disabled={currentStock === 0}
                     style={{ flex: 1, height: '56px', fontSize: '16px', fontWeight: 700, borderRadius: '16px', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', border: 'none', boxShadow: '0 8px 30px rgba(99,102,241,0.3)' }}>
                     Thêm vào giỏ hàng
                   </Button>

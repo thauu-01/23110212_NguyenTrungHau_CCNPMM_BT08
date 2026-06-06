@@ -87,6 +87,22 @@ const createOrderService = async (userId, shippingAddress, couponCode = null, us
       orderId: newOrder._id
     });
 
+    // Create notification for admin
+    try {
+      const { createAdminNotificationService } = require('./adminNotificationService');
+      const User = require('../models/user');
+      const user = await User.findById(userId);
+      const userName = user?.name || 'Khách hàng';
+      await createAdminNotificationService(
+        'order',
+        'Đơn hàng mới',
+        `${userName} đã đặt đơn hàng mới #${newOrder._id.toString().substring(newOrder._id.toString().length - 8).toUpperCase()} trị giá $${newOrder.totalAmount.toFixed(2)}`,
+        newOrder._id
+      );
+    } catch (err) {
+      console.error("Failed to trigger admin notification for new order:", err);
+    }
+
     return { EC: 0, DT: newOrder, EM: "Order placed successfully" };
   } catch (error) {
     console.log(error);
@@ -115,44 +131,104 @@ const getOrderByIdService = async (userId, orderId) => {
   }
 };
 
-const cancelOrderService = async (userId, orderId) => {
+const cancelOrderService = async (userId, orderId, reason) => {
   try {
     const order = await Order.findOne({ _id: orderId, userId });
-    if (!order) return { EC: -1, DT: null, EM: "Order not found" };
-    if (order.status >= 4 || order.status === 6) {
-      return { EC: -1, DT: null, EM: "Order cannot be cancelled at this stage" };
-    }
-    const now = new Date();
-    const timeDiff = (now - order.createdAt) / (1000 * 60);
-    if (timeDiff <= 30) {
-      if (order.status < 3) {
-        order.status = 6;
-        // Refund points if used
-        if (order.pointsUsed > 0) {
-          await User.findByIdAndUpdate(userId, { $inc: { loyaltyPoints: order.pointsUsed } });
-        }
-      } else if (order.status === 3) {
-        order.cancellationRequested = true;
-      }
-      await order.save();
+    if (!order) return { EC: -1, DT: null, EM: "Không tìm thấy đơn hàng" };
+    if (order.status === 5) return { EC: -1, DT: null, EM: "Đơn hàng đã giao thành công, không thể hủy" };
+    if (order.status === 6) return { EC: -1, DT: null, EM: "Đơn hàng đã được hủy trước đó" };
+    if (order.status === 7) return { EC: -1, DT: null, EM: "Yêu cầu hủy đang chờ phê duyệt" };
 
-      // Create notification
-      await Notification.create({
-        userId,
-        title: order.status === 6 ? "Đơn hàng đã hủy" : "Yêu cầu hủy đơn hàng",
-        message: order.status === 6 
-          ? `Đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} đã được hủy thành công.`
-          : `Yêu cầu hủy đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} đang được chuẩn bị xử lý.`,
-        orderId: order._id
-      });
+    order.status = 7;
+    order.cancellationRequested = true;
+    order.cancellationReason = reason || "Không có lý do chi tiết";
+    await order.save();
 
-      return { EC: 0, DT: order, EM: "Order cancellation processed" };
-    } else {
-      return { EC: -1, DT: null, EM: "Cancellation time window (30 mins) has expired" };
+    // Create Notification for user
+    await Notification.create({
+      userId,
+      title: "Đang yêu cầu hủy đơn hàng",
+      message: `Yêu cầu hủy đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} đang chờ phê duyệt.`,
+      orderId: order._id
+    });
+
+    // Create Notification for admin
+    try {
+      const { createAdminNotificationService } = require('./adminNotificationService');
+      const User = require('../models/user');
+      const user = await User.findById(userId);
+      const userName = user?.name || 'Khách hàng';
+      await createAdminNotificationService(
+        'cancellation',
+        'Yêu cầu hủy đơn hàng',
+        `${userName} yêu cầu hủy đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()}. Lý do: "${order.cancellationReason}"`,
+        order._id
+      );
+    } catch (err) {
+      console.error("Failed to trigger admin notification for cancellation request:", err);
     }
+
+    return { EC: 0, DT: order, EM: "Yêu cầu hủy đơn hàng đã được gửi thành công" };
   } catch (error) {
     console.log(error);
     return { EC: -1, DT: null, EM: "Error cancelling order" };
+  }
+};
+
+const adminApproveCancelService = async (orderId) => {
+  try {
+    const order = await Order.findById(orderId);
+    if (!order) return { EC: -1, DT: null, EM: "Không tìm thấy đơn hàng" };
+    if (order.status !== 7) return { EC: -1, DT: null, EM: "Đơn hàng không ở trạng thái yêu cầu hủy" };
+
+    order.status = 6; // Đã hủy
+    order.cancellationRequested = false;
+
+    // Refund points if used
+    if (order.pointsUsed > 0) {
+      const User = require('../models/user');
+      await User.findByIdAndUpdate(order.userId, { $inc: { loyaltyPoints: order.pointsUsed } });
+    }
+    await order.save();
+
+    // Create Notification for user
+    await Notification.create({
+      userId: order.userId,
+      title: "Đơn hàng đã được hủy",
+      message: `Yêu cầu hủy đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} đã được phê duyệt thành công.`,
+      orderId: order._id
+    });
+
+    return { EC: 0, DT: order, EM: "Phê duyệt hủy đơn hàng thành công" };
+  } catch (error) {
+    console.log(error);
+    return { EC: -1, DT: null, EM: "Lỗi duyệt hủy đơn hàng" };
+  }
+};
+
+const adminRejectCancelService = async (orderId, rejectReason) => {
+  try {
+    const order = await Order.findById(orderId);
+    if (!order) return { EC: -1, DT: null, EM: "Không tìm thấy đơn hàng" };
+    if (order.status !== 7) return { EC: -1, DT: null, EM: "Đơn hàng không ở trạng thái yêu cầu hủy" };
+
+    order.status = 8; // Từ chối hủy
+    order.cancellationRequested = false;
+    order.cancellationRejectReason = rejectReason || "Không có lý do chi tiết";
+    await order.save();
+
+    // Create Notification for user
+    await Notification.create({
+      userId: order.userId,
+      title: "Yêu cầu hủy đơn hàng bị từ chối",
+      message: `Yêu cầu hủy đơn hàng #${order._id.toString().substring(order._id.toString().length - 8).toUpperCase()} bị từ chối. Lý do: "${order.cancellationRejectReason}"`,
+      orderId: order._id
+    });
+
+    return { EC: 0, DT: order, EM: "Từ chối hủy đơn hàng thành công" };
+  } catch (error) {
+    console.log(error);
+    return { EC: -1, DT: null, EM: "Lỗi từ chối hủy đơn hàng" };
   }
 };
 
@@ -186,7 +262,9 @@ const updateOrderStatusService = async (orderId, status) => {
       3: "Đang chuẩn bị",
       4: "Đang giao",
       5: "Đã giao",
-      6: "Đã hủy"
+      6: "Đã hủy",
+      7: "Yêu cầu hủy",
+      8: "Từ chối hủy"
     };
     const statusName = statusNames[status] || "Cập nhật";
     await Notification.create({
@@ -208,5 +286,7 @@ module.exports = {
   getOrderHistoryService,
   getOrderByIdService,
   cancelOrderService,
-  updateOrderStatusService
+  updateOrderStatusService,
+  adminApproveCancelService,
+  adminRejectCancelService
 };

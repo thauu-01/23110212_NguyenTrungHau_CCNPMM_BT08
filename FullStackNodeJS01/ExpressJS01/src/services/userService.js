@@ -49,9 +49,9 @@ const loginService = async (email1, password) => {
           EM: "Email/Password không hợp lệ"
         }
       } else {
-        //create an access token
+        //create an access token and refresh token
         const payload = {
-          id: user._id,
+          id: user._id.toString(),
           email: user.email,
           name: user.name,
           role: user.role
@@ -60,13 +60,22 @@ const loginService = async (email1, password) => {
           payload,
           process.env.JWT_SECRET,
           {
-            expiresIn: process.env.JWT_EXPIRE
+            expiresIn: '15m' // short-lived access token
+          }
+        )
+        const refresh_token = jwt.sign(
+          payload,
+          process.env.JWT_SECRET,
+          {
+            expiresIn: '7d' // longer-lived refresh token
           }
         )
         return {
           EC: 0,
           access_token,
+          refresh_token,
           user: {
+            id: user._id.toString(),
             email: user.email,
             name: user.name,
             role: user.role

@@ -19,6 +19,7 @@ import CartPage from './pages/cart.jsx'
 import CheckoutPage from './pages/checkout.jsx'
 import OrderHistoryPage from './pages/orderHistory.jsx'
 import AdminPage from './pages/admin.jsx'
+import AdminChat from './pages/adminChat.jsx'
 import { Provider } from 'react-redux'
 import store from './store/store.js'
 
@@ -72,6 +73,10 @@ const router = createBrowserRouter([
   {
     path: "admin",
     element: <AdminPage />
+  },
+  {
+    path: "admin/chat",
+    element: <AdminChat />
   }
 ], {
   future: {
@@ -85,14 +90,12 @@ const router = createBrowserRouter([
 })
 
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <Provider store={store}>
-      <RouterProvider 
-        router={router} 
-        future={{
-          v7_startTransition: true
-        }}
-      />
-    </Provider>
-  </React.StrictMode>,
+  <Provider store={store}>
+    <RouterProvider 
+      router={router} 
+      future={{
+        v7_startTransition: true
+      }}
+    />
+  </Provider>,
 )

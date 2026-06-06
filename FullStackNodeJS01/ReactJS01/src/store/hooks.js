@@ -6,6 +6,7 @@ import {
   registerStart,
   registerSuccess,
   registerFailure,
+  logout as logoutAction,
   setAppLoading,
   setUserInfo,
   getAccountStart,
@@ -48,7 +49,7 @@ import {
   getProductsByCategoryApi,
   getTopProductsApi
 } from '../util/api';
-import axios from '../util/axios.customize';
+import axios, { setAccessToken } from '../util/axios.customize';
 
 // Auth Hooks
 export const useAuthActions = () => {
@@ -60,15 +61,17 @@ export const useAuthActions = () => {
       const res = await loginApi(email, password);
       
       if (res && res.EC === 0) {
+        setAccessToken(res.access_token);
         dispatch(loginSuccess({
           user: {
+            id: res?.user?.id ?? '',
             email: res?.user?.email ?? '',
             name: res?.user?.name ?? '',
             role: res?.user?.role ?? ''
           },
           access_token: res.access_token
         }));
-        return { success: true, message: 'Login successful', user: { email: res?.user?.email, name: res?.user?.name, role: res?.user?.role } };
+        return { success: true, message: 'Login successful', user: { id: res?.user?.id, email: res?.user?.email, name: res?.user?.name, role: res?.user?.role } };
       } else {
         dispatch(loginFailure(res?.EM ?? 'Login failed'));
         return { success: false, message: res?.EM ?? 'Login failed' };
@@ -117,11 +120,12 @@ export const useAuthActions = () => {
       const res = await axios.get('/v1/api/account');
       if (res && res.email) {
         dispatch(getAccountSuccess({
+          id: res.id ?? '',
           email: res.email,
           name: res.name,
           role: res.role
         }));
-        return { success: true, user: { email: res.email, name: res.name, role: res.role } };
+        return { success: true, user: { id: res.id, email: res.email, name: res.name, role: res.role } };
       } else {
         dispatch(getAccountFailure());
         return { success: false, user: null };
@@ -139,7 +143,18 @@ export const useAuthActions = () => {
     }
   };
 
-  return { login, register, getUser, getAccount };
+  const logout = async () => {
+    try {
+      await axios.post('/v1/api/logout');
+    } catch (error) {
+      console.error('Logout error:', error.message);
+    } finally {
+      setAccessToken(null);
+      dispatch(logoutAction());
+    }
+  };
+
+  return { login, register, getUser, getAccount, logout };
 };
 
 // Product Hooks

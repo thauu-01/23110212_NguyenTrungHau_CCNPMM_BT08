@@ -77,6 +77,23 @@ const createReviewService = async (userId, orderId, productId, rating, comment) 
       rewardInfo = { type: 'coupon', value: COUPON_DISCOUNT, code, message: `Bạn được tặng mã giảm giá ${code} (${COUPON_DISCOUNT}%)!` };
     }
 
+    // Trigger Admin Notification for new review
+    try {
+      const { createAdminNotificationService } = require('./adminNotificationService');
+      const user = await User.findById(userId);
+      const prod = await Product.findById(productId);
+      const userName = user?.name || 'Khách hàng';
+      const prodName = prod?.name || 'sản phẩm';
+      await createAdminNotificationService(
+        'review',
+        'Đánh giá mới',
+        `${userName} đã đánh giá ${rating}★ cho sản phẩm ${prodName}: "${comment || 'Không có bình luận'}"`,
+        review._id
+      );
+    } catch (err) {
+      console.error('Failed to create admin notification for review:', err);
+    }
+
     return { EC: 0, EM: 'Đánh giá thành công', DT: { review, reward: rewardInfo } };
   } catch (error) {
     console.error(error);

@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Spin } from 'antd';
 import { useAuthActions } from './store/hooks';
+import ChatSupport from './components/chat/chatSupport';
 
 function App() {
   const dispatch = useDispatch();
@@ -29,6 +30,7 @@ function App() {
         <main className="relative" style={{ flex: 1, minHeight: 'calc(100vh - 200px)' }}>
           <Outlet />
         </main>
+        <ChatSupport />
         <Footer />
       </>
       :
